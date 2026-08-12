@@ -144,3 +144,9 @@ si otra explosión la alcanza (incluyendo si otra TNT la empuja hacia la detonac
 - Mensajes de aviso al morir y al activarse un RAID
 
 ---
+Mis Plugins
+
+https://github.com/darkmortol-ux/RangosMC
+https://github.com/darkmortol-ux/BordePersonalizado
+https://github.com/darkmortol-ux/EventosPersonalizados
+https://github.com/darkmortol-ux/SistemaClases
