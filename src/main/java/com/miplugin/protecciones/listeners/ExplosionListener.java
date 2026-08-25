@@ -1,5 +1,5 @@
 package com.miplugin.protecciones.listeners;
-
+ 
 import com.miplugin.protecciones.ProteccionesPlugin;
 import com.miplugin.protecciones.claims.Claim;
 import org.bukkit.Location;
@@ -7,49 +7,68 @@ import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.type.Dispenser;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.TNTPrimed;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockDispenseEvent;
-import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.block.TNTPrimeEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.inventory.ItemStack;
-
+import org.bukkit.persistence.PersistentDataType;
+ 
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-
+ 
 /**
  * Distingue la TNT especial ("TNT DE USO PESADO") de la TNT normal para que:
  * - La TNT normal (o cualquier otra explosión) NUNCA dañe bloques dentro de una protección.
  * - La TNT especial SÍ pueda destruir bloques de construcción dentro de una protección,
- *   pero jamás los bloques de utilidad (cofres, hornos, mesas, etc.).
+ *   pero jamás los bloques de utilidad (cofres, hornos, mesas, etc.), sin importar las
+ *   vidas restantes del dueño (no depende del estado de "raid").
  * - Fuera de cualquier protección, todas las explosiones se comportan de forma vanilla.
+ *
+ * Cómo se identifica una explosión como "pesada":
+ * 1. Cuando se coloca el bloque de TNT pesada (ProtectionListener) se marca su ubicación
+ *    en heavyTntBlocks.
+ * 2. Cuando ese bloque se prende (TNTPrimeEvent) o cuando un dispensador dispensa TNT
+ *    pesada (BlockDispenseEvent), se guarda una entrada "pendiente" con la ubicación
+ *    esperada y un timestamp.
+ * 3. En cuanto Bukkit genera la ENTIDAD real de TNT primida (EntitySpawnEvent), se busca
+ *    la entrada pendiente más cercana y, si coincide, se etiqueta la propia entidad con
+ *    un PersistentDataContainer. Esto es mucho más confiable que intentar adivinarlo en el
+ *    momento de la explosión, porque la TNT puede rodar, caer o ser empujada por otra
+ *    explosión antes de estallar, lo cual antes hacía que la coincidencia por distancia
+ *    fallara y la TNT pesada terminara sin destruir nada.
+ * 4. En EntityExplodeEvent simplemente se pregunta si la entidad tiene esa etiqueta: ya
+ *    no hay heurística de distancia/tiempo en el momento crítico de la explosión.
  */
 public class ExplosionListener implements Listener {
-
+ 
     private record PendingHeavy(String world, int x, int y, int z, long timestamp) {
     }
-
+ 
     private final ProteccionesPlugin plugin;
     private final Set<String> heavyTntBlocks = ConcurrentHashMap.newKeySet();
     private final Map<String, PendingHeavy> pendingHeavy = new ConcurrentHashMap<>();
     private Set<Material> protectedMaterials;
     private boolean destroyEverything;
-
+ 
     private static final long MATCH_WINDOW_MILLIS = 15_000L;
     private static final int MATCH_RADIUS = 2;
-
+ 
     public ExplosionListener(ProteccionesPlugin plugin) {
         this.plugin = plugin;
         reloadProtectedMaterials();
-
+ 
         // Limpia entradas viejas cada 20 segundos para no acumular memoria innecesaria.
         plugin.getServer().getScheduler().runTaskTimer(plugin, this::cleanupStaleEntries, 400L, 400L);
     }
-
+ 
     public void reloadProtectedMaterials() {
         Set<Material> materials = new HashSet<>();
         for (String name : plugin.getConfig().getStringList("protected-blocks")) {
@@ -66,12 +85,12 @@ public class ExplosionListener implements Listener {
                     + "la TNT DE USO PESADO destruirá TODO dentro de las protecciones, incluidos cofres y objetos guardados.");
         }
     }
-
+ 
     /** Llamado cuando un jugador coloca un bloque de TNT especial en el mundo. */
     public void markHeavyTntBlock(Location loc) {
         heavyTntBlocks.add(key(loc));
     }
-
+ 
     @EventHandler
     public void onPrime(TNTPrimeEvent event) {
         String k = key(event.getBlock().getLocation());
@@ -80,88 +99,108 @@ public class ExplosionListener implements Listener {
             pendingHeavy.put(k, new PendingHeavy(loc.getWorld().getName(), loc.getBlockX(), loc.getBlockY(), loc.getBlockZ(), System.currentTimeMillis()));
         }
     }
-
+ 
     @EventHandler
     public void onDispense(BlockDispenseEvent event) {
         if (event.getBlock().getType() != Material.DISPENSER) return;
-
+ 
         ItemStack item = event.getItem();
         if (!plugin.getCustomItems().isHeavyTnt(item)) return;
         if (!(event.getBlock().getBlockData() instanceof Dispenser dispenserData)) return;
-
+ 
         BlockFace facing = dispenserData.getFacing();
         Location target = event.getBlock().getLocation().add(facing.getModX(), facing.getModY(), facing.getModZ());
         String k = key(target);
         pendingHeavy.put(k, new PendingHeavy(target.getWorld().getName(), target.getBlockX(), target.getBlockY(), target.getBlockZ(), System.currentTimeMillis()));
     }
-
+ 
+    /**
+     * Se dispara justo cuando Bukkit crea la entidad de TNT primida (ya sea por haberla
+     * encendido en el suelo o por haber sido dispensada). Si su ubicación coincide con una
+     * entrada pendiente de TNT pesada, se etiqueta la entidad directamente: a partir de aquí
+     * ya no importa cuánto ruede, caiga o se mueva antes de explotar.
+     */
+    @EventHandler
+    public void onEntitySpawn(EntitySpawnEvent event) {
+        Entity entity = event.getEntity();
+        if (!(entity instanceof TNTPrimed)) return;
+        if (consumeMatch(entity.getLocation())) {
+            entity.getPersistentDataContainer().set(
+                    plugin.getCustomItems().getHeavyTntKey(), PersistentDataType.BYTE, (byte) 1);
+        }
+    }
+ 
     @EventHandler
     public void onExplode(EntityExplodeEvent event) {
-        boolean isHeavy = event.getEntity() instanceof TNTPrimed && consumeMatch(event.getLocation());
-
+        boolean isHeavy = event.getEntity() instanceof TNTPrimed
+                && event.getEntity().getPersistentDataContainer()
+                        .has(plugin.getCustomItems().getHeavyTntKey(), PersistentDataType.BYTE);
+ 
         Iterator<Block> it = event.blockList().iterator();
         while (it.hasNext()) {
             Block block = it.next();
             Claim claim = plugin.getClaimManager().getClaimAt(block.getLocation());
             if (claim == null) continue; // fuera de cualquier protección: comportamiento vanilla normal
-
+ 
             if (!isHeavy) {
                 // Explosión normal (TNT vanilla, creeper, etc.) dentro de una protección: no destruye nada.
                 it.remove();
                 continue;
             }
-
+ 
             if (destroyEverything) {
                 // Modo sin restricciones activado en config: la TNT especial destruye todo por igual.
                 continue;
             }
-
-            // Explosión de TNT especial dentro de una protección: protege solo los bloques de utilidad.
+ 
+            // Explosión de TNT especial dentro de una protección: protege solo los bloques de utilidad,
+            // sin importar si el dueño está raideado o no.
             if (isProtectedMaterial(block.getType())) {
                 it.remove();
             }
         }
     }
-
+ 
     private boolean isProtectedMaterial(Material material) {
         return protectedMaterials.contains(material) || material.name().endsWith("SHULKER_BOX");
     }
-
-    private boolean consumeMatch(Location explosionLoc) {
-        if (explosionLoc.getWorld() == null) return false;
+ 
+    private boolean consumeMatch(Location spawnLoc) {
+        if (spawnLoc.getWorld() == null) return false;
         long now = System.currentTimeMillis();
         String bestKey = null;
         double bestDistSq = Double.MAX_VALUE;
-
+ 
         for (Map.Entry<String, PendingHeavy> entry : pendingHeavy.entrySet()) {
             PendingHeavy p = entry.getValue();
-            if (!p.world().equals(explosionLoc.getWorld().getName())) continue;
+            if (!p.world().equals(spawnLoc.getWorld().getName())) continue;
             if (now - p.timestamp() > MATCH_WINDOW_MILLIS) continue;
-
-            double dx = p.x() - explosionLoc.getX();
-            double dy = p.y() - explosionLoc.getY();
-            double dz = p.z() - explosionLoc.getZ();
+ 
+            double dx = p.x() - spawnLoc.getX();
+            double dy = p.y() - spawnLoc.getY();
+            double dz = p.z() - spawnLoc.getZ();
             double distSq = dx * dx + dy * dy + dz * dz;
-
+ 
             if (distSq <= (double) MATCH_RADIUS * MATCH_RADIUS && distSq < bestDistSq) {
                 bestDistSq = distSq;
                 bestKey = entry.getKey();
             }
         }
-
+ 
         if (bestKey != null) {
             pendingHeavy.remove(bestKey);
             return true;
         }
         return false;
     }
-
+ 
     private void cleanupStaleEntries() {
         long now = System.currentTimeMillis();
         pendingHeavy.entrySet().removeIf(e -> now - e.getValue().timestamp() > MATCH_WINDOW_MILLIS);
     }
-
+ 
     private String key(Location loc) {
         return loc.getWorld().getName() + ";" + loc.getBlockX() + ";" + loc.getBlockY() + ";" + loc.getBlockZ();
     }
 }
+ 
