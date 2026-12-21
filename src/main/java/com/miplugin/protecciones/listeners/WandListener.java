@@ -30,6 +30,10 @@ public class WandListener implements Listener {
         if (size <= 0) return; // no es un palo de protección
 
         event.setCancelled(true);
+        if (!player.hasPermission("proteccion.usar") && !player.hasPermission("proteccion.admin")) {
+            player.sendMessage(ChatColor.RED + "No tienes permiso para usar el sistema de protecciones.");
+            return;
+        }
         Block block = event.getClickedBlock();
         if (block == null) return;
 
