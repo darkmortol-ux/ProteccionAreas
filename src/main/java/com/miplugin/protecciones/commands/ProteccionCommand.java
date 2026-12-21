@@ -30,6 +30,10 @@ public class ProteccionCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("Este comando solo puede usarse en el juego.");
             return true;
         }
+        if (!player.hasPermission("proteccion.usar") && !player.hasPermission("proteccion.admin")) {
+            player.sendMessage(ChatColor.RED + "No tienes permiso para usar el sistema de protecciones.");
+            return true;
+        }
 
         if (args.length == 0) {
             sendHelp(player);
