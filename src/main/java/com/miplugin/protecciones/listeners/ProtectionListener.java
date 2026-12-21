@@ -99,8 +99,10 @@ public class ProtectionListener implements Listener {
         // La colocación de entidades (armor stands, barcos y vagonetas) no genera
         // BlockPlaceEvent. Validarla aquí evita introducir entidades en claims ajenos.
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK && isEntityPlacementItem(event.getItem())) {
-            Claim placementClaim = plugin.getClaimManager().getClaimAt(
-                    block.getRelative(event.getBlockFace()).getLocation());
+            String placementItem = event.getItem().getType().name();
+            Block placementBlock = placementItem.equals("MINECART") || placementItem.endsWith("_MINECART")
+                    ? block : block.getRelative(event.getBlockFace());
+            Claim placementClaim = plugin.getClaimManager().getClaimAt(placementBlock.getLocation());
             if (placementClaim != null && !canBuild(event.getPlayer(), placementClaim)) {
                 event.setCancelled(true);
                 event.getPlayer().sendMessage(ChatColor.RED + "No puedes colocar entidades dentro de esta protección.");
@@ -299,6 +301,7 @@ public class ProtectionListener implements Listener {
                 || name.equals("PAINTING")
                 || name.endsWith("_BOAT")
                 || name.endsWith("_CHEST_BOAT")
+                || name.equals("MINECART")
                 || name.endsWith("_MINECART");
     }
 
