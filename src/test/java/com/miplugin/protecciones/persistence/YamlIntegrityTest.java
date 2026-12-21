@@ -91,4 +91,45 @@ class YamlIntegrityTest {
         assertFalse(PersistenceValidation.overlaps(0, 0, 12, 0, 0, 16));
     }
 
+    @Test
+    void restoresValidBackupAndPreservesCorruptPrimary() throws Exception {
+        Path primary = tempDir.resolve("claims.yml");
+        Path backup = tempDir.resolve("claims.yml.bak");
+        Files.writeString(primary, "claims: [broken");
+        Files.writeString(backup, "claims:\\n  sample: {}\\n");
+        assertTrue(BackupRecovery.restore(primary.toFile(), backup.toFile(), "claims"));
+        assertTrue(YamlIntegrity.hasValidRoot(primary.toFile(), "claims"));
+        assertTrue(Files.exists(tempDir.resolve("claims.yml.corrupt")));
+        assertTrue(Files.readString(tempDir.resolve("claims.yml.corrupt")).contains("broken"));
+    }
+
+    @Test
+    void refusesCorruptBackupWithoutChangingPrimary() throws Exception {
+        Path primary = tempDir.resolve("claims.yml");
+        Path backup = tempDir.resolve("claims.yml.bak");
+        Files.writeString(primary, "claims: [broken");
+        Files.writeString(backup, "claims: [also-broken");
+        assertFalse(BackupRecovery.restore(primary.toFile(), backup.toFile(), "claims"));
+        assertEquals("claims: [broken", Files.readString(primary));
+    }
+
+    @Test
+    void refusesBackupWithWrongRootWithoutChangingPrimary() throws Exception {
+        Path primary = tempDir.resolve("vidas.yml");
+        Path backup = tempDir.resolve("vidas.yml.bak");
+        Files.writeString(primary, "jugadores: [broken");
+        Files.writeString(backup, "other:\\n  value: 1\\n");
+        assertFalse(BackupRecovery.restore(primary.toFile(), backup.toFile(), "jugadores"));
+        assertEquals("jugadores: [broken", Files.readString(primary));
+    }
+
+    @Test
+    void doesNotRecoverWhenBackupIsMissing() throws Exception {
+        Path primary = tempDir.resolve("vidas.yml");
+        Files.writeString(primary, "jugadores: [broken");
+        assertFalse(BackupRecovery.restore(primary.toFile(),
+                tempDir.resolve("missing.bak").toFile(), "jugadores"));
+        assertEquals("jugadores: [broken", Files.readString(primary));
+    }
+
 }
