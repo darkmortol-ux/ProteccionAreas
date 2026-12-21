@@ -41,6 +41,11 @@ public class VidasCommand implements CommandExecutor {
         }
 
         double price = plugin.getConfig().getDouble("lives-purchase.price", 50000);
+        if (!Double.isFinite(price) || price <= 0.0) {
+            plugin.getLogger().severe("Precio de lives-purchase.price inválido; se bloqueó la compra para evitar cobros incorrectos.");
+            player.sendMessage(ChatColor.RED + "La compra de vidas no está configurada correctamente. Contacta a un administrador.");
+            return true;
+        }
 
         if (!plugin.getEconomyManager().isEnabled()) {
             player.sendMessage(ChatColor.RED + "La economía (Vault) no está disponible en este servidor.");
@@ -84,13 +89,17 @@ public class VidasCommand implements CommandExecutor {
             return true;
         }
 
+        if (amount == 0) {
+            sender.sendMessage(ChatColor.RED + "La cantidad debe ser distinta de cero.");
+            return true;
+        }
         plugin.getLivesManager().addBonusLives(target.getUniqueId(), amount);
         if (target.isOnline() && target.getPlayer() != null) {
             plugin.getNametagManager().updateTag(target.getPlayer());
         }
 
         int remaining = plugin.getLivesManager().getRemainingLives(target.getUniqueId());
-        sender.sendMessage(ChatColor.GREEN + (amount >= 0 ? "Diste " : "Quitaste ") + Math.abs(amount)
+        sender.sendMessage(ChatColor.GREEN + (amount >= 0 ? "Diste " : "Quitaste ") + Math.abs((long) amount)
                 + " vida(s) " + (amount >= 0 ? "a " : "a ") + target.getName()
                 + ". Ahora tiene " + remaining + " vidas.");
         return true;
