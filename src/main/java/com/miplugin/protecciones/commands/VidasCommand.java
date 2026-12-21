@@ -61,7 +61,17 @@ public class VidasCommand implements CommandExecutor {
             return true;
         }
 
-        plugin.getLivesManager().addBonusLives(player.getUniqueId(), 1);
+        if (!plugin.getLivesManager().addBonusLives(player.getUniqueId(), 1)) {
+            // Si la vida no pudo persistirse, intentar revertir el cobro.
+            if (!plugin.getEconomyManager().deposit(player, price)) {
+                plugin.getLogger().severe("No se pudo persistir ni reembolsar la compra de vida de " + player.getUniqueId()
+                        + ". Requiere revisión administrativa.");
+                player.sendMessage(ChatColor.RED + "No se pudo guardar tu vida ni completar el reembolso. Contacta inmediatamente a un administrador.");
+            } else {
+                player.sendMessage(ChatColor.RED + "No se pudo guardar la vida. Se reembolsó tu compra.");
+            }
+            return true;
+        }
         plugin.getNametagManager().updateTag(player);
 
         int remaining = plugin.getLivesManager().getRemainingLives(player.getUniqueId());
