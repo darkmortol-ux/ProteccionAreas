@@ -3,6 +3,7 @@ package com.miplugin.protecciones.claims;
 import com.miplugin.protecciones.ProteccionesPlugin;
 import org.bukkit.Location;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.InvalidConfigurationException;
 
 import java.io.File;
 import java.io.IOException;
@@ -24,6 +25,8 @@ public class ClaimManager {
     private final Map<UUID, Claim> claimsById = new LinkedHashMap<>();
     private final Map<String, Map<Long, Set<UUID>>> claimsByChunk = new HashMap<>();
     private final File file;
+    // Evita sobrescribir datos originales si la carga falla o queda incompleta.
+    private boolean loadedSuccessfully = false;
 
     public ClaimManager(ProteccionesPlugin plugin) {
         this.plugin = plugin;
@@ -136,53 +139,86 @@ public class ClaimManager {
     public void load() {
         claimsById.clear();
         claimsByChunk.clear();
-        if (!file.exists()) return;
+        loadedSuccessfully = false;
+        if (!file.exists()) {
+            loadedSuccessfully = true;
+            return;
+        }
 
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml = new YamlConfiguration();
+        try {
+            // Propaga YAML malformado; nunca tratar un archivo ilegible como claims vacíos.
+            yaml.load(file);
+        } catch (IOException | InvalidConfigurationException ex) {
+            throw new IllegalStateException(
+                    "No se pudo leer claims.yml. Se conserva el archivo original y se cancela el inicio para evitar pérdida de protecciones.",
+                    ex);
+        }
+
         var section = yaml.getConfigurationSection("claims");
-        if (section == null) return;
+        if (section == null && !yaml.getKeys(false).isEmpty()) {
+            throw new IllegalStateException(
+                    "claims.yml no contiene una sección 'claims' válida. No se sobrescribirá el archivo.");
+        }
 
-        for (String key : section.getKeys(false)) {
-            var c = section.getConfigurationSection(key);
-            if (c == null) continue;
-            try {
-                UUID id = UUID.fromString(key);
-                UUID owner = UUID.fromString(c.getString("owner"));
-                String world = c.getString("world");
-                int centerX = c.getInt("centerX");
-                int centerZ = c.getInt("centerZ");
-                int size = c.getInt("size");
-                long createdAt = c.getLong("createdAt");
-
-                if (world == null || world.isBlank()
-                        || (size != 16 && size != 32)
-                        || Math.abs((long) centerX) > 29_999_984L
-                        || Math.abs((long) centerZ) > 29_999_984L
-                        || createdAt < 0L) {
-                    plugin.getLogger().warning("Se omitió la protección " + key + " por contener datos inválidos.");
-                    continue;
+        if (section != null) {
+            for (String key : section.getKeys(false)) {
+                var c = section.getConfigurationSection(key);
+                if (c == null) {
+                    throw new IllegalStateException("Registro de protección inválido: " + key);
                 }
-                if (overlapsAny(world, centerX, centerZ, size)) {
-                    plugin.getLogger().warning("Se omitió la protección " + key + " porque se solapa con otra ya cargada.");
-                    continue;
-                }
+                try {
+                    UUID id = UUID.fromString(key);
+                    UUID owner = UUID.fromString(c.getString("owner"));
+                    String world = c.getString("world");
+                    int centerX = c.getInt("centerX");
+                    int centerZ = c.getInt("centerZ");
+                    int size = c.getInt("size");
+                    long createdAt = c.getLong("createdAt");
 
-                Claim claim = new Claim(id, owner, world, centerX, centerZ, size, createdAt);
-                for (String trustedStr : c.getStringList("trusted")) {
-                    try {
-                        claim.getTrusted().add(UUID.fromString(trustedStr));
-                    } catch (IllegalArgumentException ignored) {
+                    if (world == null || world.isBlank()
+                            || (size != 16 && size != 32)
+                            || Math.abs((long) centerX) > 29_999_984L
+                            || Math.abs((long) centerZ) > 29_999_984L
+                            || createdAt < 0L) {
+                        throw new IllegalArgumentException("campos fuera de rango o incompletos");
                     }
+                    if (claimsById.containsKey(id)) {
+                        throw new IllegalArgumentException("UUID duplicado");
+                    }
+                    if (overlapsAny(world, centerX, centerZ, size)) {
+                        throw new IllegalArgumentException("se solapa con otra protección");
+                    }
+
+                    Claim claim = new Claim(id, owner, world, centerX, centerZ, size, createdAt);
+                    for (String trustedStr : c.getStringList("trusted")) {
+                        try {
+                            claim.getTrusted().add(UUID.fromString(trustedStr));
+                        } catch (IllegalArgumentException ignored) {
+                            plugin.getLogger().warning("Se ignoró un UUID de trusted inválido en la protección " + key);
+                        }
+                    }
+                    claimsById.put(id, claim);
+                    indexClaim(claim);
+                } catch (Exception ex) {
+                    claimsById.clear();
+                    claimsByChunk.clear();
+                    throw new IllegalStateException(
+                            "Registro de protección '" + key + "' inválido. Se cancela la carga para no perder datos.",
+                            ex);
                 }
-                claimsById.put(id, claim);
-                indexClaim(claim);
-            } catch (Exception e) {
-                plugin.getLogger().warning("No se pudo cargar la protección " + key + ": " + e.getMessage());
             }
         }
+
+        loadedSuccessfully = true;
+        plugin.getLogger().info("Se cargaron " + claimsById.size() + " protecciones correctamente.");
     }
 
     public void save() {
+        if (!loadedSuccessfully) {
+            plugin.getLogger().severe("Se omitió el guardado de claims.yml porque la carga no terminó correctamente. El archivo original se conserva.");
+            return;
+        }
         YamlConfiguration yaml = new YamlConfiguration();
         for (Claim claim : claimsById.values()) {
             String path = "claims." + claim.getId();
