@@ -14,11 +14,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 
 public class ClaimManager {
 
     private final ProteccionesPlugin plugin;
     private final Map<UUID, Claim> claimsById = new LinkedHashMap<>();
+    private final Map<String, Map<Long, Set<UUID>>> claimsByChunk = new HashMap<>();
     private final File file;
 
     public ClaimManager(ProteccionesPlugin plugin) {
@@ -41,17 +45,68 @@ public class ClaimManager {
     /** Devuelve la protección que contiene esa ubicación, o null si no hay ninguna. */
     public Claim getClaimAt(Location loc) {
         if (loc == null || loc.getWorld() == null) return null;
-        for (Claim c : claimsById.values()) {
-            if (c.contains(loc)) return c;
+        String world = loc.getWorld().getName();
+        long key = chunkKey(loc.getBlockX() >> 4, loc.getBlockZ() >> 4);
+        Map<Long, Set<UUID>> index = claimsByChunk.get(world);
+        if (index == null) return null;
+        Set<UUID> candidates = index.get(key);
+        if (candidates == null) return null;
+        for (UUID id : candidates) {
+            Claim claim = claimsById.get(id);
+            if (claim != null && claim.contains(loc)) return claim;
         }
         return null;
     }
 
     public boolean overlapsAny(String world, int centerX, int centerZ, int sizeBlocks) {
-        for (Claim c : claimsById.values()) {
-            if (c.overlaps(world, centerX, centerZ, sizeBlocks)) return true;
+        if (world == null || world.isBlank() || sizeBlocks <= 0) return false;
+        int half = sizeBlocks / 2;
+        int minX = centerX - half, maxX = centerX + half - 1;
+        int minZ = centerZ - half, maxZ = centerZ + half - 1;
+        Map<Long, Set<UUID>> index = claimsByChunk.get(world);
+        if (index == null) return false;
+        Set<UUID> checked = new HashSet<>();
+        for (int x = minX >> 4; x <= maxX >> 4; x++) {
+            for (int z = minZ >> 4; z <= maxZ >> 4; z++) {
+                Set<UUID> ids = index.get(chunkKey(x, z));
+                if (ids == null) continue;
+                for (UUID id : ids) {
+                    if (!checked.add(id)) continue;
+                    Claim claim = claimsById.get(id);
+                    if (claim != null && claim.overlaps(world, centerX, centerZ, sizeBlocks)) return true;
+                }
+            }
         }
         return false;
+    }
+
+    private long chunkKey(int x, int z) {
+        return ((long) x << 32) | (z & 0xffffffffL);
+    }
+
+    private void indexClaim(Claim claim) {
+        Map<Long, Set<UUID>> index = claimsByChunk.computeIfAbsent(claim.getWorld(), k -> new HashMap<>());
+        for (int x = claim.getMinX() >> 4; x <= claim.getMaxX() >> 4; x++) {
+            for (int z = claim.getMinZ() >> 4; z <= claim.getMaxZ() >> 4; z++) {
+                index.computeIfAbsent(chunkKey(x, z), k -> new HashSet<>()).add(claim.getId());
+            }
+        }
+    }
+
+    private void unindexClaim(Claim claim) {
+        Map<Long, Set<UUID>> index = claimsByChunk.get(claim.getWorld());
+        if (index == null) return;
+        for (int x = claim.getMinX() >> 4; x <= claim.getMaxX() >> 4; x++) {
+            for (int z = claim.getMinZ() >> 4; z <= claim.getMaxZ() >> 4; z++) {
+                long key = chunkKey(x, z);
+                Set<UUID> ids = index.get(key);
+                if (ids != null) {
+                    ids.remove(claim.getId());
+                    if (ids.isEmpty()) index.remove(key);
+                }
+            }
+        }
+        if (index.isEmpty()) claimsByChunk.remove(claim.getWorld());
     }
 
     public Claim createClaim(UUID owner, String world, int centerX, int centerZ, int sizeBlocks) {
@@ -66,17 +121,21 @@ public class ClaimManager {
         }
         Claim claim = new Claim(UUID.randomUUID(), owner, world, centerX, centerZ, sizeBlocks, System.currentTimeMillis());
         claimsById.put(claim.getId(), claim);
+        indexClaim(claim);
         save();
         return claim;
     }
 
     public void deleteClaim(Claim claim) {
+        if (claim == null) return;
         claimsById.remove(claim.getId());
+        unindexClaim(claim);
         save();
     }
 
     public void load() {
         claimsById.clear();
+        claimsByChunk.clear();
         if (!file.exists()) return;
 
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
@@ -116,6 +175,7 @@ public class ClaimManager {
                     }
                 }
                 claimsById.put(id, claim);
+                indexClaim(claim);
             } catch (Exception e) {
                 plugin.getLogger().warning("No se pudo cargar la protección " + key + ": " + e.getMessage());
             }
