@@ -43,16 +43,22 @@ public class EconomyManager {
     }
 
     public double getBalance(Player player) {
-        if (!enabled || economy == null) return 0;
+        if (player == null || !enabled || economy == null) return 0;
         return economy.getBalance(player);
     }
 
     public boolean has(Player player, double amount) {
-        return enabled && economy != null && economy.has(player, amount);
+        if (player == null || !enabled || economy == null || !Double.isFinite(amount) || amount <= 0.0) return false;
+        try {
+            return economy.has(player, amount);
+        } catch (Exception e) {
+            plugin.getLogger().warning("Error al consultar saldo de " + player.getName() + ": " + e.getMessage());
+            return false;
+        }
     }
 
     public boolean withdraw(Player player, double amount) {
-        if (!enabled || economy == null) return false;
+        if (player == null || !enabled || economy == null || !Double.isFinite(amount) || amount <= 0.0) return false;
         try {
             return economy.withdrawPlayer(player, amount).transactionSuccess();
         } catch (Exception e) {
