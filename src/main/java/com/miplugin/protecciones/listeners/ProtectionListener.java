@@ -14,10 +14,12 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
@@ -70,24 +72,36 @@ public class ProtectionListener implements Listener {
 
     @EventHandler
     public void onPlace(BlockPlaceEvent event) {
-        Claim claim = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
-        if (claim == null) {
-            trackIfHeavyTnt(event);
-            return;
-        }
         Player player = event.getPlayer();
+
+        // Beds, doors and other multi-block structures may affect more than one
+        // coordinate. Validate every replaced block, not only the primary block.
+        if (event instanceof BlockMultiPlaceEvent multiPlaceEvent) {
+            for (BlockState replacedState : multiPlaceEvent.getReplacedBlockStates()) {
+                Claim affectedClaim = plugin.getClaimManager().getClaimAt(replacedState.getLocation());
+                if (affectedClaim != null && !canBuild(player, affectedClaim)) {
+                    event.setCancelled(true);
+                    player.sendMessage(ChatColor.RED + "No puedes colocar estructuras que invadan una protección ajena.");
+                    return;
+                }
+            }
+        }
+
+        Claim claim = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
+        if (claim == null) return;
         if (!canBuild(player, claim)) {
             event.setCancelled(true);
             player.sendMessage(ChatColor.RED + "Esta zona está protegida. No puedes colocar bloques aquí.");
             return;
         }
-        trackIfHeavyTnt(event);
     }
 
-    private void trackIfHeavyTnt(BlockPlaceEvent event) {
-        if (event.getBlock().getType() == Material.TNT
+    // Marcar solo después de que todos los plugins hayan aceptado la colocación.
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onHeavyTntPlaced(BlockPlaceEvent event) {
+        if (event.getBlockPlaced().getType() == Material.TNT
                 && plugin.getCustomItems().isHeavyTnt(event.getItemInHand())) {
-            plugin.getExplosionListener().markHeavyTntBlock(event.getBlock().getLocation());
+            plugin.getExplosionListener().markHeavyTntBlock(event.getBlockPlaced().getLocation());
         }
     }
 

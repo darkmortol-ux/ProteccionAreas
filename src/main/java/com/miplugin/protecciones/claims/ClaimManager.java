@@ -3,6 +3,7 @@ package com.miplugin.protecciones.claims;
 import com.miplugin.protecciones.ProteccionesPlugin;
 import org.bukkit.Location;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.InvalidConfigurationException;
 
 import java.io.File;
 import java.io.IOException;
@@ -11,6 +12,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,7 +25,9 @@ public class ClaimManager {
     private final ProteccionesPlugin plugin;
     private final Map<UUID, Claim> claimsById = new LinkedHashMap<>();
     private final Map<String, Map<Long, Set<UUID>>> claimsByChunk = new HashMap<>();
+    private final Map<UUID, Set<UUID>> claimIdsByOwner = new HashMap<>();
     private final File file;
+    private boolean persistenceBlocked;
 
     public ClaimManager(ProteccionesPlugin plugin) {
         this.plugin = plugin;
@@ -35,9 +39,13 @@ public class ClaimManager {
     }
 
     public List<Claim> getClaimsOf(UUID owner) {
-        List<Claim> result = new ArrayList<>();
-        for (Claim c : claimsById.values()) {
-            if (c.getOwner().equals(owner)) result.add(c);
+        Set<UUID> ids = claimIdsByOwner.get(owner);
+        if (ids == null || ids.isEmpty()) return new ArrayList<>();
+
+        List<Claim> result = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            Claim claim = claimsById.get(id);
+            if (claim != null) result.add(claim);
         }
         return result;
     }
@@ -93,6 +101,17 @@ public class ClaimManager {
         }
     }
 
+    private void indexOwner(Claim claim) {
+        claimIdsByOwner.computeIfAbsent(claim.getOwner(), k -> new LinkedHashSet<>()).add(claim.getId());
+    }
+
+    private void unindexOwner(Claim claim) {
+        Set<UUID> ids = claimIdsByOwner.get(claim.getOwner());
+        if (ids == null) return;
+        ids.remove(claim.getId());
+        if (ids.isEmpty()) claimIdsByOwner.remove(claim.getOwner());
+    }
+
     private void unindexClaim(Claim claim) {
         Map<Long, Set<UUID>> index = claimsByChunk.get(claim.getWorld());
         if (index == null) return;
@@ -122,6 +141,7 @@ public class ClaimManager {
         Claim claim = new Claim(UUID.randomUUID(), owner, world, centerX, centerZ, sizeBlocks, System.currentTimeMillis());
         claimsById.put(claim.getId(), claim);
         indexClaim(claim);
+        indexOwner(claim);
         save();
         return claim;
     }
@@ -130,21 +150,39 @@ public class ClaimManager {
         if (claim == null) return;
         claimsById.remove(claim.getId());
         unindexClaim(claim);
+        unindexOwner(claim);
         save();
     }
 
     public void load() {
         claimsById.clear();
         claimsByChunk.clear();
+        claimIdsByOwner.clear();
+        persistenceBlocked = false;
         if (!file.exists()) return;
 
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml = new YamlConfiguration();
+        try {
+            yaml.load(file);
+        } catch (IOException | InvalidConfigurationException e) {
+            persistenceBlocked = true;
+            plugin.getLogger().severe("claims.yml está dañado o no se puede leer. Se conservará sin sobrescribir para evitar pérdida de datos: " + e.getMessage());
+            return;
+        }
         var section = yaml.getConfigurationSection("claims");
-        if (section == null) return;
+        if (section == null) {
+            persistenceBlocked = true;
+            plugin.getLogger().severe("claims.yml no contiene la sección 'claims'. Se conservará el archivo original y se bloqueará el guardado automático.");
+            return;
+        }
 
         for (String key : section.getKeys(false)) {
             var c = section.getConfigurationSection(key);
-            if (c == null) continue;
+            if (c == null) {
+                persistenceBlocked = true;
+                plugin.getLogger().warning("La entrada '" + key + "' de claims.yml no es válida. Se bloqueará el guardado automático.");
+                continue;
+            }
             try {
                 UUID id = UUID.fromString(key);
                 UUID owner = UUID.fromString(c.getString("owner"));
@@ -159,30 +197,43 @@ public class ClaimManager {
                         || Math.abs((long) centerX) > 29_999_984L
                         || Math.abs((long) centerZ) > 29_999_984L
                         || createdAt < 0L) {
-                    plugin.getLogger().warning("Se omitió la protección " + key + " por contener datos inválidos.");
+                    persistenceBlocked = true;
+                    plugin.getLogger().warning("Se omitió la protección " + key + " por contener datos inválidos; se bloqueará el guardado automático para conservar el archivo original.");
                     continue;
                 }
                 if (overlapsAny(world, centerX, centerZ, size)) {
-                    plugin.getLogger().warning("Se omitió la protección " + key + " porque se solapa con otra ya cargada.");
+                    persistenceBlocked = true;
+                    plugin.getLogger().warning("Se omitió la protección " + key + " porque se solapa con otra ya cargada; se bloqueará el guardado automático para conservar el archivo original.");
                     continue;
                 }
 
                 Claim claim = new Claim(id, owner, world, centerX, centerZ, size, createdAt);
+                if (c.isSet("trusted") && !(c.get("trusted") instanceof List<?>)) {
+                    throw new IllegalArgumentException("La lista trusted no tiene un formato válido.");
+                }
                 for (String trustedStr : c.getStringList("trusted")) {
                     try {
                         claim.getTrusted().add(UUID.fromString(trustedStr));
-                    } catch (IllegalArgumentException ignored) {
+                    } catch (IllegalArgumentException ex) {
+                        throw new IllegalArgumentException("UUID inválido en trusted: " + trustedStr, ex);
                     }
                 }
                 claimsById.put(id, claim);
                 indexClaim(claim);
+                indexOwner(claim);
             } catch (Exception e) {
-                plugin.getLogger().warning("No se pudo cargar la protección " + key + ": " + e.getMessage());
+                persistenceBlocked = true;
+                plugin.getLogger().warning("No se pudo cargar la protección " + key + "; se bloqueará el guardado automático para conservar el archivo original: " + e.getMessage());
             }
         }
     }
 
     public void save() {
+        if (persistenceBlocked) {
+            plugin.getLogger().severe("Se omitió el guardado de claims.yml porque la carga detectó datos dañados o inválidos. Corrige o respalda el archivo y reinicia el servidor.");
+            return;
+        }
+
         YamlConfiguration yaml = new YamlConfiguration();
         for (Claim claim : claimsById.values()) {
             String path = "claims." + claim.getId();

@@ -4,10 +4,14 @@ import com.miplugin.protecciones.ProteccionesPlugin;
 import org.bukkit.Location;
 import org.bukkit.Statistic;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.entity.Player;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -16,6 +20,7 @@ public class LivesManager {
 
     private final ProteccionesPlugin plugin;
     private final File file;
+    private boolean persistenceBlocked;
     private final Map<UUID, Integer> deaths = new HashMap<>();
     private final Map<UUID, Integer> bonusLives = new HashMap<>(); // vidas extra: tiempo jugado, compras, admin
     private final Map<UUID, Integer> playtimeMilestonesAwarded = new HashMap<>();
@@ -104,37 +109,74 @@ public class LivesManager {
         playtimeMilestonesAwarded.clear();
         firstClaimCoords.clear();
         firstClaimWorld.clear();
+        persistenceBlocked = false;
         if (!file.exists()) return;
 
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml = new YamlConfiguration();
+        try {
+            yaml.load(file);
+        } catch (IOException | InvalidConfigurationException e) {
+            persistenceBlocked = true;
+            plugin.getLogger().severe("vidas.yml está dañado o no se puede leer. Se conservará sin sobrescribir para evitar pérdida de datos: " + e.getMessage());
+            return;
+        }
         var section = yaml.getConfigurationSection("jugadores");
-        if (section == null) return;
+        if (section == null) {
+            persistenceBlocked = true;
+            plugin.getLogger().severe("vidas.yml no contiene la sección 'jugadores'. Se conservará el archivo original y se bloqueará el guardado automático.");
+            return;
+        }
 
         for (String key : section.getKeys(false)) {
             try {
                 UUID id = UUID.fromString(key);
-                int deathCount = section.getInt(key + ".muertes", 0);
+                String base = key + ".";
+                for (String field : new String[]{"muertes", "vidasExtra", "hitosTiempoJugado"}) {
+                    if (section.isSet(base + field)
+                            && (!section.isInt(base + field) || section.getInt(base + field) < 0)) {
+                        throw new IllegalArgumentException("Valor inválido en " + base + field);
+                    }
+                }
+
+                int deathCount = section.getInt(base + "muertes", 0);
                 deaths.put(id, deathCount);
 
-                int bonus = section.getInt(key + ".vidasExtra", 0);
+                int bonus = section.getInt(base + "vidasExtra", 0);
                 bonusLives.put(id, bonus);
 
-                int milestones = section.getInt(key + ".hitosTiempoJugado", 0);
+                int milestones = section.getInt(base + "hitosTiempoJugado", 0);
                 playtimeMilestonesAwarded.put(id, milestones);
 
                 if (section.isSet(key + ".primeraProteccion.x")) {
-                    int x = section.getInt(key + ".primeraProteccion.x");
-                    int z = section.getInt(key + ".primeraProteccion.z");
-                    String world = section.getString(key + ".primeraProteccion.world", "world");
+                    String claimPath = key + ".primeraProteccion.";
+                    if (!section.isInt(claimPath + "x") || !section.isInt(claimPath + "z")) {
+                        throw new IllegalArgumentException("Coordenadas inválidas en " + claimPath);
+                    }
+                    int x = section.getInt(claimPath + "x");
+                    int z = section.getInt(claimPath + "z");
+                    String world = section.getString(claimPath + "world", "world");
+                    if (world == null || world.isBlank()
+                            || Math.abs((long) x) > 29_999_984L
+                            || Math.abs((long) z) > 29_999_984L) {
+                        throw new IllegalArgumentException("Mundo o coordenadas inválidas en " + claimPath);
+                    }
                     firstClaimCoords.put(id, new int[]{x, z});
                     firstClaimWorld.put(id, world);
                 }
-            } catch (IllegalArgumentException ignored) {
+            } catch (Exception e) {
+                persistenceBlocked = true;
+                plugin.getLogger().warning("Se omitió el registro de vidas '" + key
+                        + "' por datos inválidos; se bloqueará el guardado automático para conservar el archivo original: " + e.getMessage());
             }
         }
     }
 
     public void save() {
+        if (persistenceBlocked) {
+            plugin.getLogger().severe("Se omitió el guardado de vidas.yml porque la carga detectó datos dañados o inválidos. Corrige o respalda el archivo y reinicia el servidor.");
+            return;
+        }
+
         YamlConfiguration yaml = new YamlConfiguration();
         for (UUID id : deaths.keySet()) {
             yaml.set("jugadores." + id + ".muertes", deaths.get(id));
@@ -153,12 +195,20 @@ public class LivesManager {
         }
 
         try {
-            if (!plugin.getDataFolder().exists()) {
-                plugin.getDataFolder().mkdirs();
+            if (!plugin.getDataFolder().exists() && !plugin.getDataFolder().mkdirs()) {
+                throw new IOException("No se pudo crear el directorio de datos.");
             }
-            yaml.save(file);
+
+            File tempFile = new File(plugin.getDataFolder(), "vidas.yml.tmp");
+            yaml.save(tempFile);
+            try {
+                Files.move(tempFile.toPath(), file.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
-            plugin.getLogger().severe("No se pudo guardar vidas.yml: " + e.getMessage());
+            plugin.getLogger().severe("No se pudo guardar vidas.yml de forma segura: " + e.getMessage());
         }
     }
 }

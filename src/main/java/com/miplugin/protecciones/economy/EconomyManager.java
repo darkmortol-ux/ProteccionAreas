@@ -48,11 +48,12 @@ public class EconomyManager {
     }
 
     public boolean has(Player player, double amount) {
-        return enabled && economy != null && economy.has(player, amount);
+        return enabled && economy != null && Double.isFinite(amount) && amount >= 0
+                && economy.has(player, amount);
     }
 
     public boolean withdraw(Player player, double amount) {
-        if (!enabled || economy == null) return false;
+        if (!enabled || economy == null || !Double.isFinite(amount) || amount < 0) return false;
         try {
             return economy.withdrawPlayer(player, amount).transactionSuccess();
         } catch (Exception e) {
