@@ -236,7 +236,7 @@ public class LivesManager {
                 Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
             return true;
-        } catch (IOException e) {
+        } catch (IOException | InvalidConfigurationException e) {
             plugin.getLogger().severe("No se pudo guardar vidas.yml: " + e.getMessage());
             return false;
         }
