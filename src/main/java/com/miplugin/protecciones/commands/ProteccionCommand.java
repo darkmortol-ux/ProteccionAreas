@@ -60,6 +60,13 @@ public class ProteccionCommand implements CommandExecutor, TabCompleter {
         int size = plugin.getConfig().getInt(path + ".blocks", small ? 16 : 32);
         double price = plugin.getConfig().getDouble(path + ".price", small ? 500 : 1500);
 
+        // No cobrar ni entregar una protección si la configuración fue alterada o está corrupta.
+        if ((size != 16 && size != 32) || !Double.isFinite(price) || price <= 0.0) {
+            plugin.getLogger().severe("Configuración inválida para " + path + ".blocks/.price; compra bloqueada.");
+            player.sendMessage(ChatColor.RED + "La compra de protecciones no está configurada correctamente. Contacta a un administrador.");
+            return;
+        }
+
         int limit = plugin.getClaimLimitService().getLimit(player);
         int current = plugin.getClaimManager().getClaimsOf(player.getUniqueId()).size();
         if (current >= limit) {
@@ -87,8 +94,9 @@ public class ProteccionCommand implements CommandExecutor, TabCompleter {
         ItemStack wand = plugin.getClaimWand().create(size);
         var leftover = player.getInventory().addItem(wand);
         if (!leftover.isEmpty()) {
-            player.getWorld().dropItemNaturally(player.getLocation(), wand);
-            player.sendMessage(ChatColor.YELLOW + "Tu inventario estaba lleno, el palo se dejó caer en el suelo.");
+            // addItem() puede insertar parte del stack; soltar el original duplicaría esa parte.
+            leftover.values().forEach(item -> player.getWorld().dropItemNaturally(player.getLocation(), item));
+            player.sendMessage(ChatColor.YELLOW + "Tu inventario estaba lleno, el palo restante se dejó caer en el suelo.");
         }
 
         player.sendMessage(ChatColor.GREEN + "Compraste una protección de " + size + "x" + size
