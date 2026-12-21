@@ -11,6 +11,7 @@ import org.bukkit.block.data.type.Dispenser;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.TNTPrimed;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
@@ -115,7 +116,7 @@ public class ExplosionListener implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPrime(TNTPrimeEvent event) {
         String k = key(event.getBlock().getLocation());
         if (heavyTntBlocks.remove(k)) {
@@ -124,7 +125,7 @@ public class ExplosionListener implements Listener {
         }
     }
  
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDispense(BlockDispenseEvent event) {
         if (event.getBlock().getType() != Material.DISPENSER) return;
  
@@ -144,7 +145,7 @@ public class ExplosionListener implements Listener {
      * entrada pendiente de TNT pesada, se etiqueta la entidad directamente: a partir de aquí
      * ya no importa cuánto ruede, caiga o se mueva antes de explotar.
      */
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntitySpawn(EntitySpawnEvent event) {
         Entity entity = event.getEntity();
         if (!(entity instanceof TNTPrimed)) return;
