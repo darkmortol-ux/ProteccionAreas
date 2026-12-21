@@ -11,6 +11,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,6 +24,7 @@ public class ClaimManager {
     private final ProteccionesPlugin plugin;
     private final Map<UUID, Claim> claimsById = new LinkedHashMap<>();
     private final Map<String, Map<Long, Set<UUID>>> claimsByChunk = new HashMap<>();
+    private final Map<UUID, Set<UUID>> claimIdsByOwner = new HashMap<>();
     private final File file;
 
     public ClaimManager(ProteccionesPlugin plugin) {
@@ -35,9 +37,13 @@ public class ClaimManager {
     }
 
     public List<Claim> getClaimsOf(UUID owner) {
-        List<Claim> result = new ArrayList<>();
-        for (Claim c : claimsById.values()) {
-            if (c.getOwner().equals(owner)) result.add(c);
+        Set<UUID> ids = claimIdsByOwner.get(owner);
+        if (ids == null || ids.isEmpty()) return new ArrayList<>();
+
+        List<Claim> result = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            Claim claim = claimsById.get(id);
+            if (claim != null) result.add(claim);
         }
         return result;
     }
@@ -93,6 +99,17 @@ public class ClaimManager {
         }
     }
 
+    private void indexOwner(Claim claim) {
+        claimIdsByOwner.computeIfAbsent(claim.getOwner(), k -> new LinkedHashSet<>()).add(claim.getId());
+    }
+
+    private void unindexOwner(Claim claim) {
+        Set<UUID> ids = claimIdsByOwner.get(claim.getOwner());
+        if (ids == null) return;
+        ids.remove(claim.getId());
+        if (ids.isEmpty()) claimIdsByOwner.remove(claim.getOwner());
+    }
+
     private void unindexClaim(Claim claim) {
         Map<Long, Set<UUID>> index = claimsByChunk.get(claim.getWorld());
         if (index == null) return;
@@ -122,6 +139,7 @@ public class ClaimManager {
         Claim claim = new Claim(UUID.randomUUID(), owner, world, centerX, centerZ, sizeBlocks, System.currentTimeMillis());
         claimsById.put(claim.getId(), claim);
         indexClaim(claim);
+        indexOwner(claim);
         save();
         return claim;
     }
@@ -130,12 +148,14 @@ public class ClaimManager {
         if (claim == null) return;
         claimsById.remove(claim.getId());
         unindexClaim(claim);
+        unindexOwner(claim);
         save();
     }
 
     public void load() {
         claimsById.clear();
         claimsByChunk.clear();
+        claimIdsByOwner.clear();
         if (!file.exists()) return;
 
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
@@ -176,6 +196,7 @@ public class ClaimManager {
                 }
                 claimsById.put(id, claim);
                 indexClaim(claim);
+                indexOwner(claim);
             } catch (Exception e) {
                 plugin.getLogger().warning("No se pudo cargar la protección " + key + ": " + e.getMessage());
             }
