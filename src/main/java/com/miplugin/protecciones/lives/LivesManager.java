@@ -53,10 +53,15 @@ public class LivesManager {
     }
 
     /** Suma (o resta, si amount es negativo) vidas extra permanentes a un jugador. */
-    public void addBonusLives(UUID player, int amount) {
+    public boolean addBonusLives(UUID player, int amount) {
+        if (player == null || amount == 0 || !loadedSuccessfully) return false;
+        Integer previous = bonusLives.get(player);
         long updated = (long) getBonusLives(player) + amount;
-        bonusLives.put(player, (int) Math.max(-1_000_000L, Math.min(1_000_000L, updated)));
-        save();
+        if (updated < -1_000_000L || updated > 1_000_000L) return false;
+        bonusLives.put(player, (int) updated);
+        if (save()) return true;
+        if (previous == null) bonusLives.remove(player); else bonusLives.put(player, previous);
+        return false;
     }
 
     /** Registra una muerte y devuelve true si esta muerte fue la que dejó al jugador en 0 vidas (recién raideado). */
@@ -181,10 +186,10 @@ public class LivesManager {
         plugin.getLogger().info("Se cargaron los datos de vidas de " + deaths.size() + " jugadores.");
     }
 
-    public void save() {
+    public boolean save() {
         if (!loadedSuccessfully) {
             plugin.getLogger().severe("Se omitió guardar vidas.yml porque la carga no terminó correctamente. Se conserva el archivo original.");
-            return;
+            return false;
         }
         YamlConfiguration yaml = new YamlConfiguration();
         for (UUID id : deaths.keySet()) {
@@ -212,8 +217,10 @@ public class LivesManager {
                 Files.copy(file.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
             yaml.save(file);
+            return true;
         } catch (IOException e) {
             plugin.getLogger().severe("No se pudo guardar vidas.yml: " + e.getMessage());
+            return false;
         }
     }
 }
