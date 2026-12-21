@@ -91,6 +91,16 @@ public class EconomyManager {
         }
     }
 
+    public boolean deposit(Player player, double amount) {
+        if (player == null || !enabled || economy == null || !Double.isFinite(amount) || amount <= 0.0) return false;
+        try {
+            return economy.depositPlayer(player, amount).transactionSuccess();
+        } catch (Exception e) {
+            plugin.getLogger().warning("Error al reembolsar con Vault a " + player.getName() + ": " + e.getMessage());
+            return false;
+        }
+    }
+
     public String format(double amount) {
         if (enabled && economy != null && Double.isFinite(amount)) {
             try {
