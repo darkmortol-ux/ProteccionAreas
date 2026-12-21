@@ -74,8 +74,14 @@ public class WandListener implements Listener {
      * está instalado, siempre devuelve true (no aplica ningún chequeo extra).
      */
     private boolean isAllowedByWorldGuard(Player player, org.bukkit.World bukkitWorld, int centerX, int centerZ, int size) {
+        var worldGuard = plugin.getServer().getPluginManager().getPlugin("WorldGuard");
+        // Si WorldGuard no está instalado/activado, no hay integración que consultar.
+        if (worldGuard == null || !worldGuard.isEnabled()) return true;
+
+        // Si está instalado pero el hook no pudo inicializarse, denegar la creación.
+        // Nunca convertir un fallo de integración en permiso automático (fail-open).
         var hook = plugin.getWorldGuardHook();
-        if (hook == null) return true;
+        if (hook == null) return false;
 
         int half = size / 2;
         int minX = centerX - half;
