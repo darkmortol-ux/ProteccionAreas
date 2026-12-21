@@ -20,7 +20,7 @@ public final class BackupRecovery {
     /** Valida estructura y semántica de cada registro antes de permitir una restauración. */
     public static boolean hasSemanticallyValidBackup(File backup, String rootKey)
             throws IOException, InvalidConfigurationException {
-        if (!hasSemanticallyValidBackup(backup, rootKey)) return false;
+        if (!YamlIntegrity.hasValidRoot(backup, rootKey)) return false;
         YamlConfiguration yaml = new YamlConfiguration();
         yaml.load(backup);
         ConfigurationSection records = yaml.getConfigurationSection(rootKey);
@@ -79,7 +79,7 @@ public final class BackupRecovery {
         if (primary == null || backup == null || rootKey == null || rootKey.isBlank()
                 || !backup.isFile()) return false;
         try {
-            if (!YamlIntegrity.hasValidRoot(backup, rootKey)) return false;
+            if (!hasSemanticallyValidBackup(backup, rootKey)) return false;
         } catch (InvalidConfigurationException ex) {
             return false;
         }
