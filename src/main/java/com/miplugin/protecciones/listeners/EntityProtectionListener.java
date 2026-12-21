@@ -17,6 +17,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.hanging.HangingPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
@@ -33,7 +35,7 @@ public class EntityProtectionListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onHangingPlace(HangingPlaceEvent event) {
         Claim claim = plugin.getClaimManager().getClaimAt(event.getEntity().getLocation());
-        if (claim != null && !canBuild(event.getPlayer(), claim)) {
+        if (claim != null && !canAccess(event.getPlayer(), claim)) {
             event.setCancelled(true);
             event.getPlayer().sendMessage(ChatColor.RED + "No puedes colocar cuadros ni marcos dentro de esta protección.");
         }
@@ -100,11 +102,36 @@ public class EntityProtectionListener implements Listener {
         Claim claim = plugin.getClaimManager().getClaimAt(location);
         if (claim == null) return;
 
-        if (!(event.getPlayer() instanceof Player player) || !canBuild(player, claim)) {
+        if (!(event.getPlayer() instanceof Player player) || !canAccess(player, claim)) {
             event.setCancelled(true);
             if (event.getPlayer() instanceof Player player) {
                 player.sendMessage(ChatColor.RED + "No puedes abrir inventarios de esta protección.");
             }
+        }
+    }
+
+
+    @EventHandler(ignoreCancelled = true)
+    public void onVehicleDestroy(VehicleDestroyEvent event) {
+        Claim claim = plugin.getClaimManager().getClaimAt(event.getVehicle().getLocation());
+        if (claim == null || isRaided(claim)) return;
+
+        Entity attacker = event.getAttacker();
+        if (!(attacker instanceof Player player) || !canBuild(player, claim)) {
+            event.setCancelled(true);
+            if (attacker instanceof Player player) {
+                player.sendMessage(ChatColor.RED + "No puedes destruir vehículos dentro de esta protección.");
+            }
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onItemPickup(EntityPickupItemEvent event) {
+        if (!(event.getEntity() instanceof Player player)) return;
+        Claim claim = plugin.getClaimManager().getClaimAt(event.getItem().getLocation());
+        if (claim != null && !canAccess(player, claim)) {
+            event.setCancelled(true);
+            player.sendMessage(ChatColor.RED + "No puedes recoger objetos dentro de esta protección.");
         }
     }
 
@@ -116,6 +143,15 @@ public class EntityProtectionListener implements Listener {
         if (holder instanceof BlockState state) return state.getLocation();
         if (holder instanceof DoubleChest doubleChest) return doubleChest.getLocation();
         return null;
+    }
+
+
+    private boolean canAccess(Player player, Claim claim) {
+        return canBuild(player, claim) || isRaided(claim);
+    }
+
+    private boolean isRaided(Claim claim) {
+        return plugin.getLivesManager().isRaided(claim.getOwner());
     }
 
     private boolean canBuild(Player player, Claim claim) {
