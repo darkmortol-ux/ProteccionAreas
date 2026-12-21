@@ -48,7 +48,7 @@ public class EntityProtectionListener implements Listener {
 
         Entity remover = event instanceof org.bukkit.event.hanging.HangingBreakByEntityEvent byEntity
                 ? byEntity.getRemover() : null;
-        if (!(remover instanceof Player player) || !canBuild(player, claim)) {
+        if (!(remover instanceof Player player) || !canAccess(player, claim)) {
             event.setCancelled(true);
             if (remover instanceof Player player) {
                 player.sendMessage(ChatColor.RED + "No puedes retirar cuadros ni marcos de esta protección.");
@@ -59,7 +59,7 @@ public class EntityProtectionListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onArmorStandManipulate(PlayerArmorStandManipulateEvent event) {
         Claim claim = plugin.getClaimManager().getClaimAt(event.getRightClicked().getLocation());
-        if (claim != null && !canBuild(event.getPlayer(), claim)) {
+        if (claim != null && !canAccess(event.getPlayer(), claim)) {
             event.setCancelled(true);
             event.getPlayer().sendMessage(ChatColor.RED + "No puedes modificar soportes de armadura dentro de esta protección.");
         }
@@ -75,7 +75,7 @@ public class EntityProtectionListener implements Listener {
         if (claim == null) return;
 
         Player attacker = event.getDamager() instanceof Player p ? p : null;
-        if (attacker == null || !canBuild(attacker, claim)) {
+        if (attacker == null || !canAccess(attacker, claim)) {
             event.setCancelled(true);
             if (attacker != null) attacker.sendMessage(ChatColor.RED + "No puedes dañar objetos decorativos de esta protección.");
         }
