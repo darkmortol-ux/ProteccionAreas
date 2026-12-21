@@ -96,7 +96,7 @@ class YamlIntegrityTest {
         Path primary = tempDir.resolve("claims.yml");
         Path backup = tempDir.resolve("claims.yml.bak");
         Files.writeString(primary, "claims: [broken");
-        Files.writeString(backup, "claims: {}\\n");
+        Files.writeString(backup, "claims: {}\n");
         assertTrue(BackupRecovery.restore(primary.toFile(), backup.toFile(), "claims"));
         assertTrue(YamlIntegrity.hasValidRoot(primary.toFile(), "claims"));
         assertTrue(Files.exists(tempDir.resolve("claims.yml.corrupt")));
@@ -118,7 +118,7 @@ class YamlIntegrityTest {
         Path primary = tempDir.resolve("vidas.yml");
         Path backup = tempDir.resolve("vidas.yml.bak");
         Files.writeString(primary, "jugadores: [broken");
-        Files.writeString(backup, "other:\\n  value: 1\\n");
+        Files.writeString(backup, "other:\n  value: 1\n");
         assertFalse(BackupRecovery.restore(primary.toFile(), backup.toFile(), "jugadores"));
         assertEquals("jugadores: [broken", Files.readString(primary));
     }
