@@ -5,6 +5,7 @@ import com.miplugin.protecciones.claims.Claim;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.DoubleChest;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Hanging;
@@ -113,6 +114,7 @@ public class EntityProtectionListener implements Listener {
         InventoryHolder holder = inventory.getHolder();
         if (holder instanceof Entity entity) return entity.getLocation();
         if (holder instanceof BlockState state) return state.getLocation();
+        if (holder instanceof DoubleChest doubleChest) return doubleChest.getLocation();
         return null;
     }
 
