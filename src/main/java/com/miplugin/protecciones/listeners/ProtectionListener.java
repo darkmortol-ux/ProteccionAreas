@@ -21,6 +21,9 @@ import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
+import org.bukkit.block.data.Directional;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
@@ -216,6 +219,43 @@ public class ProtectionListener implements Listener {
         }
     }
 
+
+
+    /**
+     * Los dispensadores no pueden colocar ni retirar líquidos cruzando límites de claims.
+     */
+    @EventHandler(ignoreCancelled = true)
+    public void onDispenserLiquid(BlockDispenseEvent event) {
+        Material type = event.getItem().getType();
+        if (type != Material.WATER_BUCKET && type != Material.LAVA_BUCKET) return;
+        if (!(event.getBlock().getBlockData() instanceof Directional directional)) return;
+
+        Block sourceBlock = event.getBlock();
+        Block targetBlock = sourceBlock.getRelative(directional.getFacing());
+        Claim source = plugin.getClaimManager().getClaimAt(sourceBlock.getLocation());
+        Claim target = plugin.getClaimManager().getClaimAt(targetBlock.getLocation());
+        if (!sameClaim(source, target)) {
+            event.setCancelled(true);
+        }
+    }
+
+    /**
+     * Impide que fuego iniciado por jugadores o mecanismos se propague dentro de
+     * una protección si el jugador no tiene permiso.
+     */
+    @EventHandler(ignoreCancelled = true)
+    public void onBlockIgnite(BlockIgniteEvent event) {
+        Claim claim = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
+        if (claim == null) return;
+
+        Player igniter = event.getPlayer();
+        if (igniter == null || !canBuild(igniter, claim)) {
+            event.setCancelled(true);
+            if (igniter != null) {
+                igniter.sendMessage(ChatColor.RED + "No puedes iniciar fuego dentro de esta protección.");
+            }
+        }
+    }
 
     private org.bukkit.Location getInventoryLocation(Inventory inventory) {
         org.bukkit.Location location = inventory.getLocation();
