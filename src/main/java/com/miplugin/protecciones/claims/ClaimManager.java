@@ -136,7 +136,52 @@ public class ClaimManager {
         save();
     }
 
+    private void recoverBackupIfPrimaryUnreadable(String rootKey, String backupName) {
+        if (!file.exists()) return;
+        YamlConfiguration primary = new YamlConfiguration();
+        try {
+            primary.load(file);
+            if (primary.getKeys(false).isEmpty() || primary.getConfigurationSection(rootKey) != null) return;
+        } catch (IOException | InvalidConfigurationException ignored) {
+            // Se intenta recuperar desde el respaldo validado abajo.
+        }
+
+        File backup = new File(plugin.getDataFolder(), backupName);
+        if (!backup.isFile()) {
+            plugin.getLogger().severe("El archivo principal está dañado y no existe respaldo. Se conserva el original: " + file.getName());
+            return;
+        }
+
+        YamlConfiguration backupYaml = new YamlConfiguration();
+        try {
+            backupYaml.load(backup);
+            if (!backupYaml.getKeys(false).isEmpty()
+                    && backupYaml.getConfigurationSection(rootKey) == null) {
+                throw new InvalidConfigurationException("El respaldo no contiene la sección " + rootKey);
+            }
+
+            File corrupt = new File(plugin.getDataFolder(), file.getName() + ".corrupt");
+            Files.copy(file.toPath(), corrupt.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            File restoreTemp = new File(plugin.getDataFolder(), file.getName() + ".restore.tmp");
+            Files.copy(backup.toPath(), restoreTemp.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(restoreTemp.toPath(), file.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(restoreTemp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            plugin.getLogger().warning("Se recuperó " + file.getName() + " desde " + backupName
+                    + ". El original dañado se conservó como " + corrupt.getName());
+        } catch (IOException | InvalidConfigurationException ex) {
+            plugin.getLogger().severe("No se pudo validar/restaurar " + backupName
+                    + ". Se conserva el archivo principal sin modificar: " + ex.getMessage());
+        }
+    }
+
     public void load() {
+        // Recuperación conservadora: solo sustituir el principal si el respaldo es YAML legible
+        // y contiene la estructura raíz esperada. El original se conserva como .corrupt.
+        recoverBackupIfPrimaryUnreadable("claims", "claims.yml.bak");
         claimsById.clear();
         claimsByChunk.clear();
         loadedSuccessfully = false;
