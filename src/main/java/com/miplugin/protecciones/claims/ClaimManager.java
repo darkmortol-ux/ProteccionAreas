@@ -242,10 +242,20 @@ public class ClaimManager {
                 throw new IOException("No se pudo crear el directorio de datos.");
             }
 
-            // Escribir primero a un archivo temporal y reemplazar el principal al final.
-            // Así un apagado durante el guardado no deja claims.yml truncado o vacío.
+            // Escribir y validar el temporal antes de reemplazar el archivo principal.
             File tempFile = new File(plugin.getDataFolder(), "claims.yml.tmp");
             yaml.save(tempFile);
+            YamlConfiguration verification = new YamlConfiguration();
+            verification.load(tempFile);
+            if (verification.getConfigurationSection("claims") == null && !claimsById.isEmpty()) {
+                throw new IOException("La verificación del archivo temporal de claims falló.");
+            }
+
+            // Mantener una copia recuperable del último archivo válido.
+            if (file.exists()) {
+                File backup = new File(plugin.getDataFolder(), "claims.yml.bak");
+                Files.copy(file.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
             try {
                 Files.move(tempFile.toPath(), file.toPath(),
                         StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
