@@ -63,7 +63,7 @@ public class ExplosionListener implements Listener {
     private boolean destroyEverything;
  
     private static final long MATCH_WINDOW_MILLIS = 15_000L;
-    private static final int MATCH_RADIUS = 2;
+    private static final double MATCH_RADIUS = 1.0;
  
     public ExplosionListener(ProteccionesPlugin plugin) {
         this.plugin = plugin;
@@ -201,9 +201,12 @@ public class ExplosionListener implements Listener {
             if (!p.world().equals(spawnLoc.getWorld().getName())) continue;
             if (now - p.timestamp() > MATCH_WINDOW_MILLIS) continue;
  
-            double dx = p.x() - spawnLoc.getX();
-            double dy = p.y() - spawnLoc.getY();
-            double dz = p.z() - spawnLoc.getZ();
+            // TNTPrimed aparece en el centro del bloque de destino.
+            // Comparar contra ese centro evita que una TNT normal de un bloque
+            // vecino consuma por proximidad la marca de una TNT pesada.
+            double dx = (p.x() + 0.5) - spawnLoc.getX();
+            double dy = (p.y() + 0.5) - spawnLoc.getY();
+            double dz = (p.z() + 0.5) - spawnLoc.getZ();
             double distSq = dx * dx + dy * dy + dz * dz;
  
             if (distSq <= (double) MATCH_RADIUS * MATCH_RADIUS && distSq < bestDistSq) {
