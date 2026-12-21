@@ -1,5 +1,6 @@
 package com.miplugin.protecciones.lives;
 
+import com.miplugin.protecciones.persistence.YamlIntegrity;
 import com.miplugin.protecciones.ProteccionesPlugin;
 import org.bukkit.Location;
 import org.bukkit.Statistic;
@@ -112,10 +113,8 @@ public class LivesManager {
 
     private void recoverBackupIfPrimaryUnreadable(String rootKey, String backupName) {
         if (!file.exists()) return;
-        YamlConfiguration primary = new YamlConfiguration();
         try {
-            primary.load(file);
-            if (primary.getKeys(false).isEmpty() || primary.getConfigurationSection(rootKey) != null) return;
+            if (YamlIntegrity.hasValidRoot(file, rootKey)) return;
         } catch (IOException | InvalidConfigurationException ignored) {
             // Se intenta recuperar desde el respaldo validado abajo.
         }
@@ -128,10 +127,8 @@ public class LivesManager {
 
         YamlConfiguration backupYaml = new YamlConfiguration();
         try {
-            backupYaml.load(backup);
-            if (!backupYaml.getKeys(false).isEmpty()
-                    && backupYaml.getConfigurationSection(rootKey) == null) {
-                throw new InvalidConfigurationException("El respaldo no contiene la sección " + rootKey);
+            if (!YamlIntegrity.hasValidRoot(backup, rootKey)) {
+                throw new InvalidConfigurationException("El respaldo no contiene una sección válida: " + rootKey);
             }
 
             File corrupt = new File(plugin.getDataFolder(), file.getName() + ".corrupt");
