@@ -8,6 +8,9 @@ import org.bukkit.entity.Player;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -153,12 +156,20 @@ public class LivesManager {
         }
 
         try {
-            if (!plugin.getDataFolder().exists()) {
-                plugin.getDataFolder().mkdirs();
+            if (!plugin.getDataFolder().exists() && !plugin.getDataFolder().mkdirs()) {
+                throw new IOException("No se pudo crear el directorio de datos.");
             }
-            yaml.save(file);
+
+            File tempFile = new File(plugin.getDataFolder(), "vidas.yml.tmp");
+            yaml.save(tempFile);
+            try {
+                Files.move(tempFile.toPath(), file.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
-            plugin.getLogger().severe("No se pudo guardar vidas.yml: " + e.getMessage());
+            plugin.getLogger().severe("No se pudo guardar vidas.yml de forma segura: " + e.getMessage());
         }
     }
 }
