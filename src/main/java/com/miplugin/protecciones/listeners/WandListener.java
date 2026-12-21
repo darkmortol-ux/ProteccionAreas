@@ -3,7 +3,6 @@ package com.miplugin.protecciones.listeners;
 import com.miplugin.protecciones.ProteccionesPlugin;
 import com.miplugin.protecciones.claims.Claim;
 import org.bukkit.ChatColor;
-import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -73,9 +72,8 @@ public class WandListener implements Listener {
     }
 
     /**
-     * Si WorldGuard está instalado, verifica que el jugador tenga permiso de construir
-     * (flag BUILD) en las 4 esquinas y el centro del área propuesta. Si WorldGuard no
-     * está instalado, siempre devuelve true (no aplica ningún chequeo extra).
+     * Comprueba el volumen completo X/Y/Z mediante WorldGuard.
+     * Cualquier región no global que interseque bloquea la creación.
      */
     private boolean isAllowedByWorldGuard(Player player, org.bukkit.World bukkitWorld, int centerX, int centerZ, int size) {
         var hook = plugin.getWorldGuardHook();
@@ -86,25 +84,6 @@ public class WandListener implements Listener {
         int maxX = centerX + half - 1;
         int minZ = centerZ - half;
         int maxZ = centerZ + half - 1;
-        int y = player.getLocation().getBlockY();
-
-        // Revisar cada columna X/Z y los extremos verticales del mundo, además
-        // de la altura del jugador. Cinco puntos podían dejar pasar regiones WG
-        // pequeñas ubicadas dentro del claim y no tocando sus esquinas.
-        int minY = bukkitWorld.getMinHeight();
-        int maxY = bukkitWorld.getMaxHeight() - 1;
-        int[] heights = {minY, Math.max(minY, Math.min(y, maxY)), maxY};
-
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
-                for (int checkY : heights) {
-                    Location loc = new Location(bukkitWorld, x, checkY, z);
-                    if (!hook.canBuild(player, loc)) {
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
+        return hook.canClaimArea(bukkitWorld, minX, maxX, minZ, maxZ);
     }
 }
