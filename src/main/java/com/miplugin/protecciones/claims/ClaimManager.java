@@ -170,11 +170,19 @@ public class ClaimManager {
             return;
         }
         var section = yaml.getConfigurationSection("claims");
-        if (section == null) return;
+        if (section == null) {
+            persistenceBlocked = true;
+            plugin.getLogger().severe("claims.yml no contiene la sección 'claims'. Se conservará el archivo original y se bloqueará el guardado automático.");
+            return;
+        }
 
         for (String key : section.getKeys(false)) {
             var c = section.getConfigurationSection(key);
-            if (c == null) continue;
+            if (c == null) {
+                persistenceBlocked = true;
+                plugin.getLogger().warning("La entrada '" + key + "' de claims.yml no es válida. Se bloqueará el guardado automático.");
+                continue;
+            }
             try {
                 UUID id = UUID.fromString(key);
                 UUID owner = UUID.fromString(c.getString("owner"));
