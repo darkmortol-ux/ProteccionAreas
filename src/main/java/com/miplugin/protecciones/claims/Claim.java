@@ -47,12 +47,10 @@ public class Claim {
     /** Chequea si esta protección se solaparía con un área centrada en (centerX, centerZ) del mismo tamaño dado. */
     public boolean overlaps(String worldName, int centerX, int centerZ, int sizeBlocks) {
         if (!this.world.equals(worldName)) return false;
-        int half = sizeBlocks / 2;
-        int oMinX = centerX - half;
-        int oMaxX = centerX + half - 1;
-        int oMinZ = centerZ - half;
-        int oMaxZ = centerZ + half - 1;
-        return minX <= oMaxX && maxX >= oMinX && minZ <= oMaxZ && maxZ >= oMinZ;
+        int thisCenterX = (minX + maxX + 1) / 2;
+        int thisCenterZ = (minZ + maxZ + 1) / 2;
+        return com.miplugin.protecciones.persistence.PersistenceValidation.overlaps(
+                thisCenterX, thisCenterZ, this.sizeBlocks, centerX, centerZ, sizeBlocks);
     }
 
     public Location getCenterLocation(World bukkitWorld) {
