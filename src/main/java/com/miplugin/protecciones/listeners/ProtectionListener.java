@@ -16,6 +16,11 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
+import org.bukkit.event.inventory.InventoryPickupItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 
 import java.util.Set;
@@ -143,6 +148,63 @@ public class ProtectionListener implements Listener {
         Claim source = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
         Claim destination = plugin.getClaimManager().getClaimAt(event.getToBlock().getLocation());
         if (!sameClaim(source, destination)) {
+            event.setCancelled(true);
+        }
+    }
+
+
+    /**
+     * Los cubos no deben permitir colocar ni extraer líquidos dentro de claims ajenos.
+     */
+    @EventHandler(ignoreCancelled = true)
+    public void onBucketEmpty(PlayerBucketEmptyEvent event) {
+        Block target = event.getBlockClicked().getRelative(event.getBlockFace());
+        Claim claim = plugin.getClaimManager().getClaimAt(target.getLocation());
+        if (claim != null && !canBuild(event.getPlayer(), claim)) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(ChatColor.RED + "No puedes colocar líquidos dentro de esta protección.");
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBucketFill(PlayerBucketFillEvent event) {
+        Claim claim = plugin.getClaimManager().getClaimAt(event.getBlockClicked().getLocation());
+        if (claim != null && !canBuild(event.getPlayer(), claim)) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(ChatColor.RED + "No puedes retirar líquidos de esta protección.");
+        }
+    }
+
+    /**
+     * Evita usar tolvas para extraer objetos de inventarios protegidos o introducir
+     * objetos desde fuera. Los movimientos dentro de la misma protección se permiten.
+     */
+    @EventHandler(ignoreCancelled = true)
+    public void onInventoryMove(InventoryMoveItemEvent event) {
+        if (event.getSource().getLocation() == null || event.getDestination().getLocation() == null) return;
+        Claim source = plugin.getClaimManager().getClaimAt(event.getSource().getLocation());
+        Claim destination = plugin.getClaimManager().getClaimAt(event.getDestination().getLocation());
+        if (!sameClaim(source, destination)) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onInventoryPickup(InventoryPickupItemEvent event) {
+        if (event.getInventory().getLocation() == null) return;
+        Claim inventoryClaim = plugin.getClaimManager().getClaimAt(event.getInventory().getLocation());
+        Claim itemClaim = plugin.getClaimManager().getClaimAt(event.getItem().getLocation());
+        if (!sameClaim(inventoryClaim, itemClaim)) {
+            event.setCancelled(true);
+        }
+    }
+
+    /**
+     * El fuego no debe destruir bloques de una zona protegida por propagación natural.
+     */
+    @EventHandler(ignoreCancelled = true)
+    public void onBlockBurn(BlockBurnEvent event) {
+        if (plugin.getClaimManager().getClaimAt(event.getBlock().getLocation()) != null) {
             event.setCancelled(true);
         }
     }
