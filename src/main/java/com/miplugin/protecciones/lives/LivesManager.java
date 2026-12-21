@@ -121,31 +121,52 @@ public class LivesManager {
             return;
         }
         var section = yaml.getConfigurationSection("jugadores");
-        if (section == null) return;
+        if (section == null) {
+            persistenceBlocked = true;
+            plugin.getLogger().severe("vidas.yml no contiene la sección 'jugadores'. Se conservará el archivo original y se bloqueará el guardado automático.");
+            return;
+        }
 
         for (String key : section.getKeys(false)) {
             try {
                 UUID id = UUID.fromString(key);
-                int deathCount = section.getInt(key + ".muertes", 0);
+                String base = key + ".";
+                for (String field : new String[]{"muertes", "vidasExtra", "hitosTiempoJugado"}) {
+                    if (section.isSet(base + field)
+                            && (!section.isInt(base + field) || section.getInt(base + field) < 0)) {
+                        throw new IllegalArgumentException("Valor inválido en " + base + field);
+                    }
+                }
+
+                int deathCount = section.getInt(base + "muertes", 0);
                 deaths.put(id, deathCount);
 
-                int bonus = section.getInt(key + ".vidasExtra", 0);
+                int bonus = section.getInt(base + "vidasExtra", 0);
                 bonusLives.put(id, bonus);
 
-                int milestones = section.getInt(key + ".hitosTiempoJugado", 0);
+                int milestones = section.getInt(base + "hitosTiempoJugado", 0);
                 playtimeMilestonesAwarded.put(id, milestones);
 
                 if (section.isSet(key + ".primeraProteccion.x")) {
-                    int x = section.getInt(key + ".primeraProteccion.x");
-                    int z = section.getInt(key + ".primeraProteccion.z");
-                    String world = section.getString(key + ".primeraProteccion.world", "world");
+                    String base = key + ".primeraProteccion.";
+                    if (!section.isInt(base + "x") || !section.isInt(base + "z")) {
+                        throw new IllegalArgumentException("Coordenadas inválidas en " + base);
+                    }
+                    int x = section.getInt(base + "x");
+                    int z = section.getInt(base + "z");
+                    String world = section.getString(base + "world", "world");
+                    if (world == null || world.isBlank()
+                            || Math.abs((long) x) > 29_999_984L
+                            || Math.abs((long) z) > 29_999_984L) {
+                        throw new IllegalArgumentException("Mundo o coordenadas inválidas en " + base);
+                    }
                     firstClaimCoords.put(id, new int[]{x, z});
                     firstClaimWorld.put(id, world);
                 }
-            } catch (IllegalArgumentException e) {
+            } catch (Exception e) {
                 persistenceBlocked = true;
-                plugin.getLogger().warning("Se omitió el registro de vidas con identificador inválido '" + key
-                        + "'; se bloqueará el guardado automático para conservar el archivo original.");
+                plugin.getLogger().warning("Se omitió el registro de vidas '" + key
+                        + "' por datos inválidos; se bloqueará el guardado automático para conservar el archivo original: " + e.getMessage());
             }
         }
     }
