@@ -4,6 +4,7 @@ import com.miplugin.protecciones.ProteccionesPlugin;
 import org.bukkit.Location;
 import org.bukkit.Statistic;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.entity.Player;
 
 import java.io.File;
@@ -19,6 +20,7 @@ public class LivesManager {
 
     private final ProteccionesPlugin plugin;
     private final File file;
+    private boolean persistenceBlocked;
     private final Map<UUID, Integer> deaths = new HashMap<>();
     private final Map<UUID, Integer> bonusLives = new HashMap<>(); // vidas extra: tiempo jugado, compras, admin
     private final Map<UUID, Integer> playtimeMilestonesAwarded = new HashMap<>();
@@ -107,9 +109,17 @@ public class LivesManager {
         playtimeMilestonesAwarded.clear();
         firstClaimCoords.clear();
         firstClaimWorld.clear();
+        persistenceBlocked = false;
         if (!file.exists()) return;
 
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml = new YamlConfiguration();
+        try {
+            yaml.load(file);
+        } catch (IOException | InvalidConfigurationException e) {
+            persistenceBlocked = true;
+            plugin.getLogger().severe("vidas.yml está dañado o no se puede leer. Se conservará sin sobrescribir para evitar pérdida de datos: " + e.getMessage());
+            return;
+        }
         var section = yaml.getConfigurationSection("jugadores");
         if (section == null) return;
 
@@ -132,12 +142,20 @@ public class LivesManager {
                     firstClaimCoords.put(id, new int[]{x, z});
                     firstClaimWorld.put(id, world);
                 }
-            } catch (IllegalArgumentException ignored) {
+            } catch (IllegalArgumentException e) {
+                persistenceBlocked = true;
+                plugin.getLogger().warning("Se omitió el registro de vidas con identificador inválido '" + key
+                        + "'; se bloqueará el guardado automático para conservar el archivo original.");
             }
         }
     }
 
     public void save() {
+        if (persistenceBlocked) {
+            plugin.getLogger().severe("Se omitió el guardado de vidas.yml porque la carga detectó datos dañados o inválidos. Corrige o respalda el archivo y reinicia el servidor.");
+            return;
+        }
+
         YamlConfiguration yaml = new YamlConfiguration();
         for (UUID id : deaths.keySet()) {
             yaml.set("jugadores." + id + ".muertes", deaths.get(id));
