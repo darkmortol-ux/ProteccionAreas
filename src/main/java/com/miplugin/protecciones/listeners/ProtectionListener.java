@@ -5,15 +5,22 @@ import com.miplugin.protecciones.claims.Claim;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.block.Container;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockFromToEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 
 import java.util.Set;
+import java.util.List;
+import java.util.Objects;
 
 public class ProtectionListener implements Listener {
 
@@ -75,7 +82,7 @@ public class ProtectionListener implements Listener {
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK && event.getAction() != Action.PHYSICAL) return;
         Block block = event.getClickedBlock();
         if (block == null) return;
-        if (!isInteractive(block.getType())) return;
+        if (!isInteractive(block.getType()) && !(block.getState() instanceof Container)) return;
 
         Claim claim = plugin.getClaimManager().getClaimAt(block.getLocation());
         if (claim == null) return;
@@ -89,6 +96,55 @@ public class ProtectionListener implements Listener {
 
         event.setCancelled(true);
         player.sendMessage(ChatColor.RED + "No tienes permiso para usar esto. Pertenece a la protección de otro jugador.");
+    }
+
+
+    /**
+     * Los pistones solo pueden mover bloques dentro de la misma protección.
+     * Se cancela cualquier movimiento que cruce un límite de claim.
+     */
+    @EventHandler(ignoreCancelled = true)
+    public void onPistonExtend(BlockPistonExtendEvent event) {
+        if (crossesClaimBoundary(event.getBlock(), event.getBlocks(), event.getDirection())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onPistonRetract(BlockPistonRetractEvent event) {
+        if (crossesClaimBoundary(event.getBlock(), event.getBlocks(), event.getDirection().getOppositeFace())) {
+            event.setCancelled(true);
+        }
+    }
+
+    private boolean crossesClaimBoundary(Block piston, List<Block> movedBlocks, BlockFace movementDirection) {
+        Claim pistonClaim = plugin.getClaimManager().getClaimAt(piston.getLocation());
+        for (Block moved : movedBlocks) {
+            Claim sourceClaim = plugin.getClaimManager().getClaimAt(moved.getLocation());
+            Claim destinationClaim = plugin.getClaimManager().getClaimAt(moved.getRelative(movementDirection).getLocation());
+            if (!sameClaim(pistonClaim, sourceClaim) || !sameClaim(sourceClaim, destinationClaim)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean sameClaim(Claim first, Claim second) {
+        if (first == null || second == null) return first == second;
+        return Objects.equals(first.getId(), second.getId());
+    }
+
+    /**
+     * Evita que agua o lava entren o salgan de una protección por flujo natural.
+     * El flujo dentro de una misma zona (o fuera de todas) sigue funcionando normalmente.
+     */
+    @EventHandler(ignoreCancelled = true)
+    public void onFluidFlow(BlockFromToEvent event) {
+        Claim source = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
+        Claim destination = plugin.getClaimManager().getClaimAt(event.getToBlock().getLocation());
+        if (!sameClaim(source, destination)) {
+            event.setCancelled(true);
+        }
     }
 
     private boolean canBuild(Player player, Claim claim) {
