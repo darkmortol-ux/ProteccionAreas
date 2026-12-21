@@ -8,6 +8,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.Container;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.DoubleChest;
 import org.bukkit.entity.Entity;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -266,6 +267,7 @@ public class ProtectionListener implements Listener {
         InventoryHolder holder = inventory.getHolder();
         if (holder instanceof Entity entity) return entity.getLocation();
         if (holder instanceof BlockState state) return state.getLocation();
+        if (holder instanceof DoubleChest doubleChest) return doubleChest.getLocation();
         return null;
     }
 
