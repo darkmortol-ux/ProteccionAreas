@@ -23,6 +23,7 @@ import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.block.data.Directional;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
@@ -270,6 +271,19 @@ public class ProtectionListener implements Listener {
             if (igniter != null) {
                 igniter.sendMessage(ChatColor.RED + "No puedes iniciar fuego dentro de esta protección.");
             }
+        }
+    }
+
+
+    /**
+     * Evita que Endermen u otras entidades recojan, coloquen o transformen bloques
+     * dentro de protecciones mediante eventos que no pasan por BlockBreak/Place.
+     */
+    @EventHandler(ignoreCancelled = true)
+    public void onEntityChangeBlock(EntityChangeBlockEvent event) {
+        Claim claim = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
+        if (claim != null) {
+            event.setCancelled(true);
         }
     }
 
