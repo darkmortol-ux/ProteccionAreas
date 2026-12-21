@@ -131,5 +131,33 @@ class YamlIntegrityTest {
                 tempDir.resolve("missing.bak").toFile(), "jugadores"));
         assertEquals("jugadores: [broken", Files.readString(primary));
     }
+ 
+    @Test
+    void rejectsClaimsBackupWithInvalidOwnerUuid() throws Exception {
+        Path backup = tempDir.resolve("claims.yml.bak");
+        Files.writeString(backup, "claims:\n  123e4567-e89b-12d3-a456-426614174000:\n    owner: bad-uuid\n    world: world\n    centerX: 0\n    centerZ: 0\n    size: 16\n    createdAt: 1\n");
+        assertFalse(BackupRecovery.hasSemanticallyValidBackup(backup.toFile(), "claims"));
+    }
+
+    @Test
+    void rejectsClaimsBackupWithOverlappingClaims() throws Exception {
+        Path backup = tempDir.resolve("claims-overlap.yml");
+        Files.writeString(backup, "claims:\n  123e4567-e89b-12d3-a456-426614174000:\n    owner: 123e4567-e89b-12d3-a456-426614174001\n    world: world\n    centerX: 0\n    centerZ: 0\n    size: 16\n    createdAt: 1\n  123e4567-e89b-12d3-a456-426614174002:\n    owner: 123e4567-e89b-12d3-a456-426614174003\n    world: world\n    centerX: 8\n    centerZ: 0\n    size: 16\n    createdAt: 2\n");
+        assertFalse(BackupRecovery.hasSemanticallyValidBackup(backup.toFile(), "claims"));
+    }
+
+    @Test
+    void rejectsLivesBackupWithInvalidPlayerUuid() throws Exception {
+        Path backup = tempDir.resolve("vidas-invalid.yml");
+        Files.writeString(backup, "jugadores:\n  invalid-player:\n    muertes: 0\n    vidasExtra: 0\n    hitosTiempoJugado: 0\n");
+        assertFalse(BackupRecovery.hasSemanticallyValidBackup(backup.toFile(), "jugadores"));
+    }
+
+    @Test
+    void acceptsSemanticallyValidLivesBackup() throws Exception {
+        Path backup = tempDir.resolve("vidas-valid.yml");
+        Files.writeString(backup, "jugadores:\n  123e4567-e89b-12d3-a456-426614174000:\n    muertes: 2\n    vidasExtra: 3\n    hitosTiempoJugado: 1\n");
+        assertTrue(BackupRecovery.hasSemanticallyValidBackup(backup.toFile(), "jugadores"));
+    }
 
 }
