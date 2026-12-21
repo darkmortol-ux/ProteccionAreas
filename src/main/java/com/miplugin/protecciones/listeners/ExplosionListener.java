@@ -5,6 +5,7 @@ import com.miplugin.protecciones.claims.Claim;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.block.Container;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.type.Dispenser;
 import org.bukkit.entity.Entity;
@@ -12,6 +13,8 @@ import org.bukkit.entity.TNTPrimed;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockDispenseEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.TNTPrimeEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
@@ -91,6 +94,27 @@ public class ExplosionListener implements Listener {
         heavyTntBlocks.add(key(loc));
     }
  
+    @EventHandler(ignoreCancelled = true)
+    public void onBlockBreak(BlockBreakEvent event) {
+        // Evita que una marca antigua convierta en TNT pesada a una TNT normal
+        // colocada posteriormente en la misma coordenada.
+        heavyTntBlocks.remove(key(event.getBlock().getLocation()));
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent event) {
+        Iterator<Block> it = event.blockList().iterator();
+        while (it.hasNext()) {
+            Block block = it.next();
+            heavyTntBlocks.remove(key(block.getLocation()));
+            // Camas y anclas de reaparición generan explosiones de bloque, no TNTPrimed.
+            // Nunca deben romper bloques dentro de claims.
+            if (plugin.getClaimManager().getClaimAt(block.getLocation()) != null) {
+                it.remove();
+            }
+        }
+    }
+
     @EventHandler
     public void onPrime(TNTPrimeEvent event) {
         String k = key(event.getBlock().getLocation());
@@ -155,7 +179,7 @@ public class ExplosionListener implements Listener {
  
             // Explosión de TNT especial dentro de una protección: protege solo los bloques de utilidad,
             // sin importar si el dueño está raideado o no.
-            if (isProtectedMaterial(block.getType())) {
+            if (isProtectedMaterial(block.getType()) || block.getState() instanceof Container) {
                 it.remove();
             }
         }
