@@ -11,6 +11,7 @@ import com.miplugin.protecciones.items.CustomItems;
 import com.miplugin.protecciones.items.CustomRecipes;
 import com.miplugin.protecciones.listeners.DeathListener;
 import com.miplugin.protecciones.listeners.ExplosionListener;
+import com.miplugin.protecciones.listeners.EntityProtectionListener;
 import com.miplugin.protecciones.listeners.ProtectionListener;
 import com.miplugin.protecciones.listeners.WandListener;
 import com.miplugin.protecciones.lives.LivesManager;
@@ -51,6 +52,7 @@ public class ProteccionesPlugin extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(new WandListener(this), this);
         getServer().getPluginManager().registerEvents(new ProtectionListener(this), this);
+        getServer().getPluginManager().registerEvents(new EntityProtectionListener(this), this);
         getServer().getPluginManager().registerEvents(explosionListener, this);
         getServer().getPluginManager().registerEvents(new DeathListener(this), this);
 
