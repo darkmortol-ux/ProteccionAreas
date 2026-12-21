@@ -4,10 +4,13 @@ import com.miplugin.protecciones.ProteccionesPlugin;
 import org.bukkit.Location;
 import org.bukkit.Statistic;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.entity.Player;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -16,6 +19,7 @@ public class LivesManager {
 
     private final ProteccionesPlugin plugin;
     private final File file;
+    private boolean loadedSuccessfully = false;
     private final Map<UUID, Integer> deaths = new HashMap<>();
     private final Map<UUID, Integer> bonusLives = new HashMap<>(); // vidas extra: tiempo jugado, compras, admin
     private final Map<UUID, Integer> playtimeMilestonesAwarded = new HashMap<>();
@@ -40,7 +44,8 @@ public class LivesManager {
     }
 
     public int getRemainingLives(UUID player) {
-        return Math.max(0, getStartingLives() + getBonusLives(player) - getDeaths(player));
+        long remaining = (long) getStartingLives() + getBonusLives(player) - getDeaths(player);
+        return (int) Math.max(0L, Math.min(Integer.MAX_VALUE, remaining));
     }
 
     public boolean isRaided(UUID player) {
@@ -49,14 +54,15 @@ public class LivesManager {
 
     /** Suma (o resta, si amount es negativo) vidas extra permanentes a un jugador. */
     public void addBonusLives(UUID player, int amount) {
-        bonusLives.merge(player, amount, Integer::sum);
+        long updated = (long) getBonusLives(player) + amount;
+        bonusLives.put(player, (int) Math.max(-1_000_000L, Math.min(1_000_000L, updated)));
         save();
     }
 
     /** Registra una muerte y devuelve true si esta muerte fue la que dejó al jugador en 0 vidas (recién raideado). */
     public boolean registerDeath(UUID player) {
         int before = getRemainingLives(player);
-        deaths.merge(player, 1, Integer::sum);
+        deaths.put(player, Math.min(1_000_000, getDeaths(player) + 1));
         save();
         int after = getRemainingLives(player);
         return before > 0 && after <= 0;
@@ -73,8 +79,8 @@ public class LivesManager {
 
         int intervalDays = Math.max(1, plugin.getConfig().getInt("lives-per-days-played.days", 500));
         long ticksPlayed = player.getStatistic(Statistic.PLAY_ONE_MINUTE);
-        int daysPlayed = (int) (ticksPlayed / 24000L);
-        int milestonesEarned = daysPlayed / intervalDays;
+        long daysPlayed = ticksPlayed / 24000L;
+        int milestonesEarned = (int) Math.min(1_000_000L, daysPlayed / intervalDays);
 
         UUID id = player.getUniqueId();
         int alreadyAwarded = playtimeMilestonesAwarded.getOrDefault(id, 0);
@@ -88,7 +94,7 @@ public class LivesManager {
 
     /** Registra la ubicación de la PRIMERA protección que el jugador haya creado en su vida (no se sobreescribe). */
     public void registerFirstClaimIfAbsent(UUID player, Location loc) {
-        if (firstClaimCoords.containsKey(player)) return;
+        if (loc == null || loc.getWorld() == null || firstClaimCoords.containsKey(player)) return;
         firstClaimCoords.put(player, new int[]{loc.getBlockX(), loc.getBlockZ()});
         firstClaimWorld.put(player, loc.getWorld() != null ? loc.getWorld().getName() : "world");
         save();
@@ -104,37 +110,82 @@ public class LivesManager {
         playtimeMilestonesAwarded.clear();
         firstClaimCoords.clear();
         firstClaimWorld.clear();
-        if (!file.exists()) return;
+        loadedSuccessfully = false;
 
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        if (!file.exists()) {
+            loadedSuccessfully = true;
+            return;
+        }
+
+        YamlConfiguration yaml = new YamlConfiguration();
+        try {
+            // load() throws on malformed YAML; loadConfiguration() silently returns empty data.
+            yaml.load(file);
+        } catch (IOException | InvalidConfigurationException ex) {
+            throw new IllegalStateException(
+                    "No se pudo leer vidas.yml. Se conserva el archivo original y se cancela el inicio para evitar pérdida de vidas.",
+                    ex);
+        }
+
         var section = yaml.getConfigurationSection("jugadores");
-        if (section == null) return;
+        if (section == null && !yaml.getKeys(false).isEmpty()) {
+            throw new IllegalStateException("vidas.yml no contiene una sección 'jugadores' válida. No se sobrescribirá.");
+        }
 
-        for (String key : section.getKeys(false)) {
-            try {
-                UUID id = UUID.fromString(key);
-                int deathCount = section.getInt(key + ".muertes", 0);
-                deaths.put(id, deathCount);
+        if (section != null) {
+            for (String key : section.getKeys(false)) {
+                try {
+                    UUID id = UUID.fromString(key);
+                    int deathCount = section.getInt(key + ".muertes", 0);
+                    int bonus = section.getInt(key + ".vidasExtra", 0);
+                    int milestones = section.getInt(key + ".hitosTiempoJugado", 0);
+                    if (deathCount < 0 || deathCount > 1_000_000
+                            || bonus < -1_000_000 || bonus > 1_000_000
+                            || milestones < 0 || milestones > 1_000_000) {
+                        throw new IllegalArgumentException("valores numéricos fuera de rango");
+                    }
+                    deaths.put(id, deathCount);
+                    bonusLives.put(id, bonus);
+                    playtimeMilestonesAwarded.put(id, milestones);
 
-                int bonus = section.getInt(key + ".vidasExtra", 0);
-                bonusLives.put(id, bonus);
-
-                int milestones = section.getInt(key + ".hitosTiempoJugado", 0);
-                playtimeMilestonesAwarded.put(id, milestones);
-
-                if (section.isSet(key + ".primeraProteccion.x")) {
-                    int x = section.getInt(key + ".primeraProteccion.x");
-                    int z = section.getInt(key + ".primeraProteccion.z");
-                    String world = section.getString(key + ".primeraProteccion.world", "world");
-                    firstClaimCoords.put(id, new int[]{x, z});
-                    firstClaimWorld.put(id, world);
+                    if (section.isSet(key + ".primeraProteccion.x")
+                            || section.isSet(key + ".primeraProteccion.z")) {
+                        if (!section.isSet(key + ".primeraProteccion.x")
+                                || !section.isSet(key + ".primeraProteccion.z")) {
+                            throw new IllegalArgumentException("coordenadas incompletas");
+                        }
+                        int x = section.getInt(key + ".primeraProteccion.x");
+                        int z = section.getInt(key + ".primeraProteccion.z");
+                        String world = section.getString(key + ".primeraProteccion.world");
+                        if (world == null || world.isBlank()
+                                || Math.abs((long) x) > 29_999_984L
+                                || Math.abs((long) z) > 29_999_984L) {
+                            throw new IllegalArgumentException("ubicación de primera protección inválida");
+                        }
+                        firstClaimCoords.put(id, new int[]{x, z});
+                        firstClaimWorld.put(id, world);
+                    }
+                } catch (Exception ex) {
+                    deaths.clear();
+                    bonusLives.clear();
+                    playtimeMilestonesAwarded.clear();
+                    firstClaimCoords.clear();
+                    firstClaimWorld.clear();
+                    throw new IllegalStateException(
+                            "Registro de vidas inválido para '" + key + "'. Se cancela la carga para no sobrescribir datos.",
+                            ex);
                 }
-            } catch (IllegalArgumentException ignored) {
             }
         }
+        loadedSuccessfully = true;
+        plugin.getLogger().info("Se cargaron los datos de vidas de " + deaths.size() + " jugadores.");
     }
 
     public void save() {
+        if (!loadedSuccessfully) {
+            plugin.getLogger().severe("Se omitió guardar vidas.yml porque la carga no terminó correctamente. Se conserva el archivo original.");
+            return;
+        }
         YamlConfiguration yaml = new YamlConfiguration();
         for (UUID id : deaths.keySet()) {
             yaml.set("jugadores." + id + ".muertes", deaths.get(id));
@@ -155,6 +206,10 @@ public class LivesManager {
         try {
             if (!plugin.getDataFolder().exists()) {
                 plugin.getDataFolder().mkdirs();
+            }
+            if (file.exists()) {
+                File backup = new File(plugin.getDataFolder(), "vidas.yml.bak");
+                Files.copy(file.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
             yaml.save(file);
         } catch (IOException e) {
