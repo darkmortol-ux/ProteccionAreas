@@ -72,7 +72,7 @@ public class ProtectionListener implements Listener {
 
     @EventHandler
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK && event.getAction() != Action.PHYSICAL) return;
         Block block = event.getClickedBlock();
         if (block == null) return;
         if (!isInteractive(block.getType())) return;
@@ -97,6 +97,17 @@ public class ProtectionListener implements Listener {
     }
 
     private boolean isInteractive(Material material) {
-        return INTERACTIVE_BLOCKS.contains(material) || material.name().endsWith("SHULKER_BOX");
+        String name = material.name();
+        return INTERACTIVE_BLOCKS.contains(material)
+                || name.endsWith("SHULKER_BOX")
+                // Puertas, trampillas, portones, botones y palancas también deben respetar el claim.
+                || name.endsWith("_DOOR")
+                || name.endsWith("_TRAPDOOR")
+                || name.endsWith("_FENCE_GATE")
+                || name.endsWith("_BUTTON")
+                || material == Material.LEVER
+                // Evita activar mecanismos de presión dentro de protecciones ajenas.
+                || name.endsWith("_PRESSURE_PLATE")
+                || material == Material.TRIPWIRE;
     }
 }
