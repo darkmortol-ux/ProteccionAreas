@@ -14,6 +14,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
@@ -87,22 +88,20 @@ public class ProtectionListener implements Listener {
         }
 
         Claim claim = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
-        if (claim == null) {
-            trackIfHeavyTnt(event);
-            return;
-        }
+        if (claim == null) return;
         if (!canBuild(player, claim)) {
             event.setCancelled(true);
             player.sendMessage(ChatColor.RED + "Esta zona está protegida. No puedes colocar bloques aquí.");
             return;
         }
-        trackIfHeavyTnt(event);
     }
 
-    private void trackIfHeavyTnt(BlockPlaceEvent event) {
-        if (event.getBlock().getType() == Material.TNT
+    // Marcar solo después de que todos los plugins hayan aceptado la colocación.
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onHeavyTntPlaced(BlockPlaceEvent event) {
+        if (event.getBlockPlaced().getType() == Material.TNT
                 && plugin.getCustomItems().isHeavyTnt(event.getItemInHand())) {
-            plugin.getExplosionListener().markHeavyTntBlock(event.getBlock().getLocation());
+            plugin.getExplosionListener().markHeavyTntBlock(event.getBlockPlaced().getLocation());
         }
     }
 
