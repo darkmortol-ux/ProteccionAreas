@@ -1,6 +1,7 @@
 package com.miplugin.protecciones.lives;
 
 import com.miplugin.protecciones.persistence.YamlIntegrity;
+import com.miplugin.protecciones.persistence.PersistenceValidation;
 import com.miplugin.protecciones.ProteccionesPlugin;
 import org.bukkit.Location;
 import org.bukkit.Statistic;
@@ -187,9 +188,7 @@ public class LivesManager {
                     int deathCount = section.getInt(key + ".muertes", 0);
                     int bonus = section.getInt(key + ".vidasExtra", 0);
                     int milestones = section.getInt(key + ".hitosTiempoJugado", 0);
-                    if (deathCount < 0 || deathCount > 1_000_000
-                            || bonus < -1_000_000 || bonus > 1_000_000
-                            || milestones < 0 || milestones > 1_000_000) {
+                    if (!PersistenceValidation.isValidLivesRecord(deathCount, bonus, milestones)) {
                         throw new IllegalArgumentException("valores numéricos fuera de rango");
                     }
                     deaths.put(id, deathCount);
