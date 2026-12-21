@@ -95,6 +95,19 @@ public class ProtectionListener implements Listener {
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK && event.getAction() != Action.PHYSICAL) return;
         Block block = event.getClickedBlock();
         if (block == null) return;
+
+        // La colocación de entidades (armor stands, barcos y vagonetas) no genera
+        // BlockPlaceEvent. Validarla aquí evita introducir entidades en claims ajenos.
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK && isEntityPlacementItem(event.getItem())) {
+            Claim placementClaim = plugin.getClaimManager().getClaimAt(
+                    block.getRelative(event.getBlockFace()).getLocation());
+            if (placementClaim != null && !canBuild(event.getPlayer(), placementClaim)) {
+                event.setCancelled(true);
+                event.getPlayer().sendMessage(ChatColor.RED + "No puedes colocar entidades dentro de esta protección.");
+                return;
+            }
+        }
+
         if (!isInteractive(block.getType()) && !(block.getState() instanceof Container)) return;
 
         Claim claim = plugin.getClaimManager().getClaimAt(block.getLocation());
@@ -274,6 +287,19 @@ public class ProtectionListener implements Listener {
     private boolean canBuild(Player player, Claim claim) {
         if (player.hasPermission("proteccion.admin")) return true;
         return claim.isOwnerOrTrusted(player.getUniqueId());
+    }
+
+
+    private boolean isEntityPlacementItem(org.bukkit.inventory.ItemStack item) {
+        if (item == null || item.getType().isAir()) return false;
+        String name = item.getType().name();
+        return name.equals("ARMOR_STAND")
+                || name.equals("ITEM_FRAME")
+                || name.equals("GLOW_ITEM_FRAME")
+                || name.equals("PAINTING")
+                || name.endsWith("_BOAT")
+                || name.endsWith("_CHEST_BOAT")
+                || name.endsWith("_MINECART");
     }
 
     private boolean isInteractive(Material material) {
