@@ -3,6 +3,7 @@ package com.miplugin.protecciones.claims;
 import com.miplugin.protecciones.ProteccionesPlugin;
 import org.bukkit.Location;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.InvalidConfigurationException;
 
 import java.io.File;
 import java.io.IOException;
@@ -26,6 +27,7 @@ public class ClaimManager {
     private final Map<String, Map<Long, Set<UUID>>> claimsByChunk = new HashMap<>();
     private final Map<UUID, Set<UUID>> claimIdsByOwner = new HashMap<>();
     private final File file;
+    private boolean persistenceBlocked;
 
     public ClaimManager(ProteccionesPlugin plugin) {
         this.plugin = plugin;
@@ -156,9 +158,17 @@ public class ClaimManager {
         claimsById.clear();
         claimsByChunk.clear();
         claimIdsByOwner.clear();
+        persistenceBlocked = false;
         if (!file.exists()) return;
 
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml = new YamlConfiguration();
+        try {
+            yaml.load(file);
+        } catch (IOException | InvalidConfigurationException e) {
+            persistenceBlocked = true;
+            plugin.getLogger().severe("claims.yml está dañado o no se puede leer. Se conservará sin sobrescribir para evitar pérdida de datos: " + e.getMessage());
+            return;
+        }
         var section = yaml.getConfigurationSection("claims");
         if (section == null) return;
 
@@ -179,11 +189,13 @@ public class ClaimManager {
                         || Math.abs((long) centerX) > 29_999_984L
                         || Math.abs((long) centerZ) > 29_999_984L
                         || createdAt < 0L) {
-                    plugin.getLogger().warning("Se omitió la protección " + key + " por contener datos inválidos.");
+                    persistenceBlocked = true;
+                    plugin.getLogger().warning("Se omitió la protección " + key + " por contener datos inválidos; se bloqueará el guardado automático para conservar el archivo original.");
                     continue;
                 }
                 if (overlapsAny(world, centerX, centerZ, size)) {
-                    plugin.getLogger().warning("Se omitió la protección " + key + " porque se solapa con otra ya cargada.");
+                    persistenceBlocked = true;
+                    plugin.getLogger().warning("Se omitió la protección " + key + " porque se solapa con otra ya cargada; se bloqueará el guardado automático para conservar el archivo original.");
                     continue;
                 }
 
@@ -198,12 +210,18 @@ public class ClaimManager {
                 indexClaim(claim);
                 indexOwner(claim);
             } catch (Exception e) {
-                plugin.getLogger().warning("No se pudo cargar la protección " + key + ": " + e.getMessage());
+                persistenceBlocked = true;
+                plugin.getLogger().warning("No se pudo cargar la protección " + key + "; se bloqueará el guardado automático para conservar el archivo original: " + e.getMessage());
             }
         }
     }
 
     public void save() {
+        if (persistenceBlocked) {
+            plugin.getLogger().severe("Se omitió el guardado de claims.yml porque la carga detectó datos dañados o inválidos. Corrige o respalda el archivo y reinicia el servidor.");
+            return;
+        }
+
         YamlConfiguration yaml = new YamlConfiguration();
         for (Claim claim : claimsById.values()) {
             String path = "claims." + claim.getId();
