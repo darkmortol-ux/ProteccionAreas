@@ -18,6 +18,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
@@ -70,12 +71,26 @@ public class ProtectionListener implements Listener {
 
     @EventHandler
     public void onPlace(BlockPlaceEvent event) {
+        Player player = event.getPlayer();
+
+        // Beds, doors and other multi-block structures may affect more than one
+        // coordinate. Validate every replaced block, not only the primary block.
+        if (event instanceof BlockMultiPlaceEvent multiPlaceEvent) {
+            for (BlockState replacedState : multiPlaceEvent.getReplacedBlockStates()) {
+                Claim affectedClaim = plugin.getClaimManager().getClaimAt(replacedState.getLocation());
+                if (affectedClaim != null && !canBuild(player, affectedClaim)) {
+                    event.setCancelled(true);
+                    player.sendMessage(ChatColor.RED + "No puedes colocar estructuras que invadan una protección ajena.");
+                    return;
+                }
+            }
+        }
+
         Claim claim = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
         if (claim == null) {
             trackIfHeavyTnt(event);
             return;
         }
-        Player player = event.getPlayer();
         if (!canBuild(player, claim)) {
             event.setCancelled(true);
             player.sendMessage(ChatColor.RED + "Esta zona está protegida. No puedes colocar bloques aquí.");
