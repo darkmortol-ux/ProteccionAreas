@@ -209,14 +209,32 @@ public class LivesManager {
         }
 
         try {
-            if (!plugin.getDataFolder().exists()) {
-                plugin.getDataFolder().mkdirs();
+            if (!plugin.getDataFolder().exists() && !plugin.getDataFolder().mkdirs()) {
+                throw new IOException("No se pudo crear el directorio de datos.");
             }
+
+            // Escribir primero en temporal y comprobar que el YAML pueda volver a leerse.
+            File tempFile = new File(plugin.getDataFolder(), "vidas.yml.tmp");
+            yaml.save(tempFile);
+            YamlConfiguration verification = new YamlConfiguration();
+            verification.load(tempFile);
+            if (verification.getConfigurationSection("jugadores") == null
+                    && (!deaths.isEmpty() || !bonusLives.isEmpty()
+                    || !playtimeMilestonesAwarded.isEmpty() || !firstClaimCoords.isEmpty())) {
+                throw new IOException("La verificación del archivo temporal de vidas falló.");
+            }
+
+            // Conservar el último archivo válido antes de sustituirlo.
             if (file.exists()) {
                 File backup = new File(plugin.getDataFolder(), "vidas.yml.bak");
                 Files.copy(file.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
-            yaml.save(file);
+            try {
+                Files.move(tempFile.toPath(), file.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
+                Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
             return true;
         } catch (IOException e) {
             plugin.getLogger().severe("No se pudo guardar vidas.yml: " + e.getMessage());
