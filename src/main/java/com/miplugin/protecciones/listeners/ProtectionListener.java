@@ -207,7 +207,13 @@ public class ProtectionListener implements Listener {
     public void onInventoryMove(InventoryMoveItemEvent event) {
         org.bukkit.Location sourceLocation = getInventoryLocation(event.getSource());
         org.bukkit.Location destinationLocation = getInventoryLocation(event.getDestination());
-        if (sourceLocation == null || destinationLocation == null) return;
+        // Hopper y hopper-minecart deben poder resolverse a una ubicación física.
+        // Si no se puede determinar uno de los extremos, cancelar evita transferencias
+        // automatizadas que podrían cruzar un claim sin pasar por la comprobación.
+        if (sourceLocation == null || destinationLocation == null) {
+            event.setCancelled(true);
+            return;
+        }
         Claim source = plugin.getClaimManager().getClaimAt(sourceLocation);
         Claim destination = plugin.getClaimManager().getClaimAt(destinationLocation);
         if (!sameClaim(source, destination)) {
@@ -218,7 +224,12 @@ public class ProtectionListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onInventoryPickup(InventoryPickupItemEvent event) {
         org.bukkit.Location inventoryLocation = getInventoryLocation(event.getInventory());
-        if (inventoryLocation == null) return;
+        // Este evento corresponde a inventarios físicos que recogen objetos.
+        // Si no se resuelve su ubicación, se bloquea la recogida por seguridad.
+        if (inventoryLocation == null) {
+            event.setCancelled(true);
+            return;
+        }
         Claim inventoryClaim = plugin.getClaimManager().getClaimAt(inventoryLocation);
         Claim itemClaim = plugin.getClaimManager().getClaimAt(event.getItem().getLocation());
         if (!sameClaim(inventoryClaim, itemClaim)) {
