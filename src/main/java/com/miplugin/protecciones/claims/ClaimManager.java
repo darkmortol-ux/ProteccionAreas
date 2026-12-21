@@ -142,7 +142,7 @@ public class ClaimManager {
     private void recoverBackupIfPrimaryUnreadable(String rootKey, String backupName) {
         if (!file.exists()) return;
         try {
-            if (YamlIntegrity.hasValidRoot(file, rootKey)) return;
+            if (BackupRecovery.hasSemanticallyValidBackup(file, rootKey)) return;
             File backup = new File(plugin.getDataFolder(), backupName);
             if (!BackupRecovery.restore(file, backup, rootKey)) {
                 plugin.getLogger().severe("No se pudo validar el respaldo " + backupName
