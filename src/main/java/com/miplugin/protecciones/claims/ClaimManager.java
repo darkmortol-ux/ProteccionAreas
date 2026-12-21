@@ -1,6 +1,7 @@
 package com.miplugin.protecciones.claims;
 
 import com.miplugin.protecciones.persistence.YamlIntegrity;
+import com.miplugin.protecciones.persistence.PersistenceValidation;
 import com.miplugin.protecciones.ProteccionesPlugin;
 import org.bukkit.Location;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -218,11 +219,8 @@ public class ClaimManager {
                     int size = c.getInt("size");
                     long createdAt = c.getLong("createdAt");
 
-                    if (world == null || world.isBlank()
-                            || (size != 16 && size != 32)
-                            || Math.abs((long) centerX) > 29_999_984L
-                            || Math.abs((long) centerZ) > 29_999_984L
-                            || createdAt < 0L) {
+                    if (!PersistenceValidation.isValidClaimRecord(owner.toString(), world,
+                            centerX, centerZ, size, createdAt)) {
                         throw new IllegalArgumentException("campos fuera de rango o incompletos");
                     }
                     if (claimsById.containsKey(id)) {
@@ -236,8 +234,9 @@ public class ClaimManager {
                     for (String trustedStr : c.getStringList("trusted")) {
                         try {
                             claim.getTrusted().add(UUID.fromString(trustedStr));
-                        } catch (IllegalArgumentException ignored) {
-                            plugin.getLogger().warning("Se ignoró un UUID de trusted inválido en la protección " + key);
+                        } catch (IllegalArgumentException invalidTrustedId) {
+                            throw new IllegalArgumentException("UUID trusted inválido en la protección " + key,
+                                    invalidTrustedId);
                         }
                     }
                     claimsById.put(id, claim);
