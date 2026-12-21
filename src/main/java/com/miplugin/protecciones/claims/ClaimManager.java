@@ -262,7 +262,7 @@ public class ClaimManager {
             } catch (AtomicMoveNotSupportedException ex) {
                 Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
-        } catch (IOException e) {
+        } catch (IOException | InvalidConfigurationException e) {
             plugin.getLogger().severe("No se pudo guardar claims.yml de forma segura: " + e.getMessage());
         }
     }
