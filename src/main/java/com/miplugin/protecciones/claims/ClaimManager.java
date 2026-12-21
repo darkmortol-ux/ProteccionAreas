@@ -6,6 +6,9 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,6 +40,7 @@ public class ClaimManager {
 
     /** Devuelve la protección que contiene esa ubicación, o null si no hay ninguna. */
     public Claim getClaimAt(Location loc) {
+        if (loc == null || loc.getWorld() == null) return null;
         for (Claim c : claimsById.values()) {
             if (c.contains(loc)) return c;
         }
@@ -51,6 +55,15 @@ public class ClaimManager {
     }
 
     public Claim createClaim(UUID owner, String world, int centerX, int centerZ, int sizeBlocks) {
+        if (owner == null || world == null || world.isBlank()
+                || (sizeBlocks != 16 && sizeBlocks != 32)
+                || Math.abs((long) centerX) > 29_999_984L
+                || Math.abs((long) centerZ) > 29_999_984L) {
+            throw new IllegalArgumentException("Datos de protección inválidos.");
+        }
+        if (overlapsAny(world, centerX, centerZ, sizeBlocks)) {
+            throw new IllegalArgumentException("La protección se solapa con otra existente.");
+        }
         Claim claim = new Claim(UUID.randomUUID(), owner, world, centerX, centerZ, sizeBlocks, System.currentTimeMillis());
         claimsById.put(claim.getId(), claim);
         save();
@@ -81,6 +94,19 @@ public class ClaimManager {
                 int centerZ = c.getInt("centerZ");
                 int size = c.getInt("size");
                 long createdAt = c.getLong("createdAt");
+
+                if (world == null || world.isBlank()
+                        || (size != 16 && size != 32)
+                        || Math.abs((long) centerX) > 29_999_984L
+                        || Math.abs((long) centerZ) > 29_999_984L
+                        || createdAt < 0L) {
+                    plugin.getLogger().warning("Se omitió la protección " + key + " por contener datos inválidos.");
+                    continue;
+                }
+                if (overlapsAny(world, centerX, centerZ, size)) {
+                    plugin.getLogger().warning("Se omitió la protección " + key + " porque se solapa con otra ya cargada.");
+                    continue;
+                }
 
                 Claim claim = new Claim(id, owner, world, centerX, centerZ, size, createdAt);
                 for (String trustedStr : c.getStringList("trusted")) {
@@ -116,12 +142,22 @@ public class ClaimManager {
         }
 
         try {
-            if (!plugin.getDataFolder().exists()) {
-                plugin.getDataFolder().mkdirs();
+            if (!plugin.getDataFolder().exists() && !plugin.getDataFolder().mkdirs()) {
+                throw new IOException("No se pudo crear el directorio de datos.");
             }
-            yaml.save(file);
+
+            // Escribir primero a un archivo temporal y reemplazar el principal al final.
+            // Así un apagado durante el guardado no deja claims.yml truncado o vacío.
+            File tempFile = new File(plugin.getDataFolder(), "claims.yml.tmp");
+            yaml.save(tempFile);
+            try {
+                Files.move(tempFile.toPath(), file.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
-            plugin.getLogger().severe("No se pudo guardar claims.yml: " + e.getMessage());
+            plugin.getLogger().severe("No se pudo guardar claims.yml de forma segura: " + e.getMessage());
         }
     }
 }
