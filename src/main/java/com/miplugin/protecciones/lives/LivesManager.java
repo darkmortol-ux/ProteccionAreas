@@ -148,17 +148,17 @@ public class LivesManager {
                 playtimeMilestonesAwarded.put(id, milestones);
 
                 if (section.isSet(key + ".primeraProteccion.x")) {
-                    String base = key + ".primeraProteccion.";
-                    if (!section.isInt(base + "x") || !section.isInt(base + "z")) {
-                        throw new IllegalArgumentException("Coordenadas inválidas en " + base);
+                    String claimPath = key + ".primeraProteccion.";
+                    if (!section.isInt(claimPath + "x") || !section.isInt(claimPath + "z")) {
+                        throw new IllegalArgumentException("Coordenadas inválidas en " + claimPath);
                     }
-                    int x = section.getInt(base + "x");
-                    int z = section.getInt(base + "z");
-                    String world = section.getString(base + "world", "world");
+                    int x = section.getInt(claimPath + "x");
+                    int z = section.getInt(claimPath + "z");
+                    String world = section.getString(claimPath + "world", "world");
                     if (world == null || world.isBlank()
                             || Math.abs((long) x) > 29_999_984L
                             || Math.abs((long) z) > 29_999_984L) {
-                        throw new IllegalArgumentException("Mundo o coordenadas inválidas en " + base);
+                        throw new IllegalArgumentException("Mundo o coordenadas inválidas en " + claimPath);
                     }
                     firstClaimCoords.put(id, new int[]{x, z});
                     firstClaimWorld.put(id, world);
