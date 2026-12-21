@@ -16,26 +16,44 @@ public class EconomyManager {
     }
 
     public boolean setup() {
-        if (plugin.getServer().getPluginManager().getPlugin("Vault") == null) {
-            plugin.getLogger().warning("Vault no está instalado. La compra de protecciones quedará desactivada.");
+        // Invalidar primero cualquier proveedor anterior: nunca conservar una conexión obsoleta.
+        economy = null;
+        enabled = false;
+
+        try {
+            var vault = plugin.getServer().getPluginManager().getPlugin("Vault");
+            if (vault == null || !vault.isEnabled()) {
+                plugin.getLogger().warning("Vault no está instalado o no está activo. Las compras quedan desactivadas.");
+                return false;
+            }
+
+            RegisteredServiceProvider<Economy> rsp = plugin.getServer()
+                    .getServicesManager()
+                    .getRegistration(Economy.class);
+
+            if (rsp == null || rsp.getProvider() == null) {
+                plugin.getLogger().warning("No hay un proveedor de economía activo registrado en Vault. Las compras quedan desactivadas.");
+                return false;
+            }
+
+            Economy candidate = rsp.getProvider();
+            String providerName = candidate.getName();
+            if (providerName == null || providerName.isBlank()) {
+                plugin.getLogger().warning("El proveedor de Vault devolvió un nombre inválido. Las compras quedan desactivadas.");
+                return false;
+            }
+
+            economy = candidate;
+            enabled = true;
+            plugin.getLogger().info("Conectado correctamente con Vault (" + providerName + ").");
+            return true;
+        } catch (Exception ex) {
+            economy = null;
             enabled = false;
+            plugin.getLogger().log(java.util.logging.Level.SEVERE,
+                    "Falló la inicialización de Vault. Las operaciones económicas quedan bloqueadas.", ex);
             return false;
         }
-
-        RegisteredServiceProvider<Economy> rsp = plugin.getServer()
-                .getServicesManager()
-                .getRegistration(Economy.class);
-
-        if (rsp == null) {
-            plugin.getLogger().warning("Vault está instalado pero no hay ningún plugin de economía registrado. La compra de protecciones quedará desactivada.");
-            enabled = false;
-            return false;
-        }
-
-        economy = rsp.getProvider();
-        enabled = true;
-        plugin.getLogger().info("Conectado correctamente con Vault (" + economy.getName() + ").");
-        return true;
     }
 
     public boolean isEnabled() {
@@ -44,7 +62,13 @@ public class EconomyManager {
 
     public double getBalance(Player player) {
         if (player == null || !enabled || economy == null) return 0;
-        return economy.getBalance(player);
+        try {
+            double balance = economy.getBalance(player);
+            return Double.isFinite(balance) && balance >= 0.0 ? balance : 0.0;
+        } catch (Exception e) {
+            plugin.getLogger().warning("Error al consultar saldo de " + player.getName() + ": " + e.getMessage());
+            return 0.0;
+        }
     }
 
     public boolean has(Player player, double amount) {
@@ -68,12 +92,14 @@ public class EconomyManager {
     }
 
     public String format(double amount) {
-        if (enabled && economy != null) {
+        if (enabled && economy != null && Double.isFinite(amount)) {
             try {
-                return economy.format(amount);
-            } catch (Exception ignored) {
+                String formatted = economy.format(amount);
+                if (formatted != null && !formatted.isBlank()) return formatted;
+            } catch (Exception e) {
+                plugin.getLogger().warning("El proveedor de Vault falló al formatear una cantidad: " + e.getMessage());
             }
         }
-        return "$" + amount;
+        return "$" + (Double.isFinite(amount) ? amount : 0.0);
     }
 }
