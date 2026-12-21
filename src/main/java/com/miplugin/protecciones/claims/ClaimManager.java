@@ -208,10 +208,14 @@ public class ClaimManager {
                 }
 
                 Claim claim = new Claim(id, owner, world, centerX, centerZ, size, createdAt);
+                if (c.isSet("trusted") && !(c.get("trusted") instanceof List<?>)) {
+                    throw new IllegalArgumentException("La lista trusted no tiene un formato válido.");
+                }
                 for (String trustedStr : c.getStringList("trusted")) {
                     try {
                         claim.getTrusted().add(UUID.fromString(trustedStr));
-                    } catch (IllegalArgumentException ignored) {
+                    } catch (IllegalArgumentException ex) {
+                        throw new IllegalArgumentException("UUID inválido en trusted: " + trustedStr, ex);
                     }
                 }
                 claimsById.put(id, claim);
