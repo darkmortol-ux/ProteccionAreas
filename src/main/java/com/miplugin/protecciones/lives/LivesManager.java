@@ -1,6 +1,7 @@
 package com.miplugin.protecciones.lives;
 
 import com.miplugin.protecciones.persistence.YamlIntegrity;
+import com.miplugin.protecciones.persistence.BackupRecovery;
 import com.miplugin.protecciones.persistence.PersistenceValidation;
 import com.miplugin.protecciones.ProteccionesPlugin;
 import org.bukkit.Location;
@@ -116,37 +117,17 @@ public class LivesManager {
         if (!file.exists()) return;
         try {
             if (YamlIntegrity.hasValidRoot(file, rootKey)) return;
-        } catch (IOException | InvalidConfigurationException ignored) {
-            // Se intenta recuperar desde el respaldo validado abajo.
-        }
-
-        File backup = new File(plugin.getDataFolder(), backupName);
-        if (!backup.isFile()) {
-            plugin.getLogger().severe("El archivo principal está dañado y no existe respaldo. Se conserva el original: " + file.getName());
-            return;
-        }
-
-        YamlConfiguration backupYaml = new YamlConfiguration();
-        try {
-            if (!YamlIntegrity.hasValidRoot(backup, rootKey)) {
-                throw new InvalidConfigurationException("El respaldo no contiene una sección válida: " + rootKey);
-            }
-
-            File corrupt = new File(plugin.getDataFolder(), file.getName() + ".corrupt");
-            Files.copy(file.toPath(), corrupt.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            File restoreTemp = new File(plugin.getDataFolder(), file.getName() + ".restore.tmp");
-            Files.copy(backup.toPath(), restoreTemp.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            try {
-                Files.move(restoreTemp.toPath(), file.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException ex) {
-                Files.move(restoreTemp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            File backup = new File(plugin.getDataFolder(), backupName);
+            if (!BackupRecovery.restore(file, backup, rootKey)) {
+                plugin.getLogger().severe("No se pudo validar el respaldo " + backupName
+                        + ". Se conserva el archivo principal sin modificar.");
+                return;
             }
             plugin.getLogger().warning("Se recuperó " + file.getName() + " desde " + backupName
-                    + ". El original dañado se conservó como " + corrupt.getName());
+                    + "; el original se conservó como " + file.getName() + ".corrupt");
         } catch (IOException | InvalidConfigurationException ex) {
-            plugin.getLogger().severe("No se pudo validar/restaurar " + backupName
-                    + ". Se conserva el archivo principal sin modificar: " + ex.getMessage());
+            plugin.getLogger().severe("Falló la recuperación de " + file.getName()
+                    + ". Se conserva el archivo principal: " + ex.getMessage());
         }
     }
 
