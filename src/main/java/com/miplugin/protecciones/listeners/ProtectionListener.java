@@ -7,6 +7,10 @@ import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.Container;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
+import org.bukkit.entity.Entity;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -181,9 +185,11 @@ public class ProtectionListener implements Listener {
      */
     @EventHandler(ignoreCancelled = true)
     public void onInventoryMove(InventoryMoveItemEvent event) {
-        if (event.getSource().getLocation() == null || event.getDestination().getLocation() == null) return;
-        Claim source = plugin.getClaimManager().getClaimAt(event.getSource().getLocation());
-        Claim destination = plugin.getClaimManager().getClaimAt(event.getDestination().getLocation());
+        org.bukkit.Location sourceLocation = getInventoryLocation(event.getSource());
+        org.bukkit.Location destinationLocation = getInventoryLocation(event.getDestination());
+        if (sourceLocation == null || destinationLocation == null) return;
+        Claim source = plugin.getClaimManager().getClaimAt(sourceLocation);
+        Claim destination = plugin.getClaimManager().getClaimAt(destinationLocation);
         if (!sameClaim(source, destination)) {
             event.setCancelled(true);
         }
@@ -191,8 +197,9 @@ public class ProtectionListener implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onInventoryPickup(InventoryPickupItemEvent event) {
-        if (event.getInventory().getLocation() == null) return;
-        Claim inventoryClaim = plugin.getClaimManager().getClaimAt(event.getInventory().getLocation());
+        org.bukkit.Location inventoryLocation = getInventoryLocation(event.getInventory());
+        if (inventoryLocation == null) return;
+        Claim inventoryClaim = plugin.getClaimManager().getClaimAt(inventoryLocation);
         Claim itemClaim = plugin.getClaimManager().getClaimAt(event.getItem().getLocation());
         if (!sameClaim(inventoryClaim, itemClaim)) {
             event.setCancelled(true);
@@ -207,6 +214,19 @@ public class ProtectionListener implements Listener {
         if (plugin.getClaimManager().getClaimAt(event.getBlock().getLocation()) != null) {
             event.setCancelled(true);
         }
+    }
+
+
+    private org.bukkit.Location getInventoryLocation(Inventory inventory) {
+        org.bukkit.Location location = inventory.getLocation();
+        if (location != null) return location;
+
+        // Hopper minecarts expose their inventory through an entity holder,
+        // whose location is not necessarily returned by Inventory#getLocation.
+        InventoryHolder holder = inventory.getHolder();
+        if (holder instanceof Entity entity) return entity.getLocation();
+        if (holder instanceof BlockState state) return state.getLocation();
+        return null;
     }
 
     private boolean canBuild(Player player, Claim claim) {
