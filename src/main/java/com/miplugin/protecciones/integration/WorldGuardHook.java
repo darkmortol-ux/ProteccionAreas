@@ -37,9 +37,9 @@ public class WorldGuardHook {
             RegionQuery query = WorldGuard.getInstance().getPlatform().getRegionContainer().createQuery();
             return query.testState(BukkitAdapter.adapt(location), localPlayer, Flags.BUILD);
         } catch (Throwable t) {
-            // Si la integración falla por cualquier motivo, no bloqueamos al jugador
-            // por un problema de nuestra parte; simplemente no aplicamos el chequeo extra.
-            return true;
+            // Seguridad: si WorldGuard no puede validar la ubicación, denegamos
+            // la creación para evitar que un error de integración permita saltarse regiones.
+            return false;
         }
     }
 
