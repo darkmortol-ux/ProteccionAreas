@@ -40,6 +40,6 @@ public class ClaimWand {
     public int getSize(ItemStack item) {
         if (item == null || item.getType() != Material.STICK || !item.hasItemMeta()) return -1;
         Integer size = item.getItemMeta().getPersistentDataContainer().get(sizeKey, PersistentDataType.INTEGER);
-        return size != null ? size : -1;
+        return size != null && (size == 16 || size == 32) ? size : -1;
     }
 }
