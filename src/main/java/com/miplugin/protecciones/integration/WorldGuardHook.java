@@ -43,6 +43,17 @@ public class WorldGuardHook {
         }
     }
 
+    /** Verifica el flag INTERACT de WorldGuard para usar bloques y mecanismos. */
+    public boolean canInteract(Player player, Location location) {
+        try {
+            LocalPlayer localPlayer = WorldGuardPlugin.inst().wrapPlayer(player);
+            RegionQuery query = WorldGuard.getInstance().getPlatform().getRegionContainer().createQuery();
+            return query.testState(BukkitAdapter.adapt(location), localPlayer, Flags.INTERACT);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public static boolean isPresent(Plugin worldGuardPlugin) {
         return worldGuardPlugin != null && worldGuardPlugin.isEnabled();
     }
