@@ -253,38 +253,66 @@ public class LivesManager {
             yaml.set("jugadores." + id + ".primeraProteccion.world", firstClaimWorld.get(id));
         }
 
+        File tempFile = new File(plugin.getDataFolder(), "vidas.yml.tmp");
+        File backupTemp = new File(plugin.getDataFolder(), "vidas.yml.bak.tmp");
         try {
             if (!plugin.getDataFolder().exists() && !plugin.getDataFolder().mkdirs()) {
                 throw new IOException("No se pudo crear el directorio de datos.");
             }
 
-            // Escribir primero en temporal y comprobar que el YAML pueda volver a leerse.
-            File tempFile = new File(plugin.getDataFolder(), "vidas.yml.tmp");
+            // Escribir y validar el temporal antes de sustituir los datos actuales.
             yaml.save(tempFile);
             YamlConfiguration verification = new YamlConfiguration();
             verification.load(tempFile);
-            if (verification.getConfigurationSection("jugadores") == null
-                    && (!deaths.isEmpty() || !bonusLives.isEmpty()
-                    || !playtimeMilestonesAwarded.isEmpty() || !firstClaimCoords.isEmpty())) {
+            var verifiedPlayers = verification.getConfigurationSection("jugadores");
+            boolean hasData = !deaths.isEmpty() || !bonusLives.isEmpty()
+                    || !playtimeMilestonesAwarded.isEmpty() || !firstClaimCoords.isEmpty();
+            java.util.Set<UUID> expectedPlayerIds = new java.util.HashSet<>();
+            expectedPlayerIds.addAll(deaths.keySet());
+            expectedPlayerIds.addAll(bonusLives.keySet());
+            expectedPlayerIds.addAll(playtimeMilestonesAwarded.keySet());
+            expectedPlayerIds.addAll(firstClaimCoords.keySet());
+            int expectedPlayers = expectedPlayerIds.size();
+            if ((verifiedPlayers == null && hasData)
+                    || (verifiedPlayers != null && verifiedPlayers.getKeys(false).size() != expectedPlayers)) {
                 throw new IOException("La verificación del archivo temporal de vidas falló.");
             }
 
-            // Conservar el último archivo válido antes de sustituirlo.
+            // Preparar el respaldo aparte; nunca sustituir un respaldo válido con una copia parcial.
             if (file.exists()) {
-                File backup = new File(plugin.getDataFolder(), "vidas.yml.bak");
-                Files.copy(file.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                YamlConfiguration current = new YamlConfiguration();
+                current.load(file);
+                if (!current.getKeys(false).isEmpty()
+                        && current.getConfigurationSection("jugadores") == null) {
+                    throw new IOException("El archivo actual de vidas no es válido; se conserva el respaldo existente.");
+                }
+                Files.copy(file.toPath(), backupTemp.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                YamlConfiguration backupCheck = new YamlConfiguration();
+                backupCheck.load(backupTemp);
+                if (!backupCheck.getKeys(false).isEmpty()
+                        && backupCheck.getConfigurationSection("jugadores") == null) {
+                    throw new IOException("No se pudo validar el respaldo temporal de vidas.");
+                }
+                moveReplacing(backupTemp, new File(plugin.getDataFolder(), "vidas.yml.bak"));
             }
-            try {
-                Files.move(tempFile.toPath(), file.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
-                Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
+
+            moveReplacing(tempFile, file);
             return true;
         } catch (IOException | InvalidConfigurationException e) {
-            plugin.getLogger().severe("No se pudo guardar vidas.yml: " + e.getMessage());
+            plugin.getLogger().severe("No se pudo guardar vidas.yml de forma segura: " + e.getMessage());
             return false;
+        } finally {
+            try { Files.deleteIfExists(tempFile.toPath()); } catch (IOException ignored) { }
+            try { Files.deleteIfExists(backupTemp.toPath()); } catch (IOException ignored) { }
+        }
+    }
+
+    private void moveReplacing(File source, File target) throws IOException {
+        try {
+            Files.move(source.toPath(), target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
     }
 }
-
