@@ -21,6 +21,7 @@ import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
  
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
@@ -62,7 +63,15 @@ public class ExplosionListener implements Listener {
     private boolean destroyEverything;
  
     private static final long MATCH_WINDOW_MILLIS = 15_000L;
-    private static final int MATCH_RADIUS = 2;
+
+    // Bloques críticos que nunca se destruyen con TNT pesada dentro de claims.
+    private static final Set<Material> ALWAYS_PROTECTED_MATERIALS = EnumSet.of(
+            Material.SPAWNER, Material.TRIAL_SPAWNER, Material.VAULT,
+            Material.HOPPER, Material.DISPENSER, Material.DROPPER, Material.CRAFTER,
+            Material.BEEHIVE, Material.BEE_NEST, Material.END_PORTAL_FRAME,
+            Material.END_GATEWAY, Material.RESPAWN_ANCHOR, Material.CONDUIT,
+            Material.JUKEBOX, Material.DECORATED_POT
+    );
  
     public ExplosionListener(ProteccionesPlugin plugin) {
         this.plugin = plugin;
@@ -85,7 +94,8 @@ public class ExplosionListener implements Listener {
         this.destroyEverything = plugin.getConfig().getBoolean("tnt-destroys-everything", false);
         if (this.destroyEverything) {
             plugin.getLogger().warning("¡ADVERTENCIA! 'tnt-destroys-everything' está ACTIVADO: "
-                    + "la TNT DE USO PESADO destruirá TODO dentro de las protecciones, incluidos cofres y objetos guardados.");
+                    + "la TNT DE USO PESADO ignorará protected-blocks, pero contenedores y bloques críticos "
+                    + "seguirán protegidos dentro de las protecciones.");
         }
     }
  
@@ -193,21 +203,19 @@ public class ExplosionListener implements Listener {
         if (spawnLoc.getWorld() == null) return false;
         long now = System.currentTimeMillis();
         String bestKey = null;
-        double bestDistSq = Double.MAX_VALUE;
  
         for (Map.Entry<String, PendingHeavy> entry : pendingHeavy.entrySet()) {
             PendingHeavy p = entry.getValue();
             if (!p.world().equals(spawnLoc.getWorld().getName())) continue;
             if (now - p.timestamp() > MATCH_WINDOW_MILLIS) continue;
  
-            double dx = p.x() - spawnLoc.getX();
-            double dy = p.y() - spawnLoc.getY();
-            double dz = p.z() - spawnLoc.getZ();
-            double distSq = dx * dx + dy * dy + dz * dz;
- 
-            if (distSq <= (double) MATCH_RADIUS * MATCH_RADIUS && distSq < bestDistSq) {
-                bestDistSq = distSq;
+            // Coincidencia por coordenada de bloque exacta: evita etiquetar como pesada
+            // una TNT vanilla que aparezca cerca de una TNT especial pendiente.
+            if (p.x() == spawnLoc.getBlockX()
+                    && p.y() == spawnLoc.getBlockY()
+                    && p.z() == spawnLoc.getBlockZ()) {
                 bestKey = entry.getKey();
+                break;
             }
         }
  
