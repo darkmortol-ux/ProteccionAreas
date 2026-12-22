@@ -48,21 +48,33 @@ jobs:
           version = os.environ["VERSION"]
           pom = Path("pom.xml")
           content = pom.read_text(encoding="utf-8")
-          # Reemplazar solo la versión del proyecto, sin reserializar XML ni alterar namespaces.
-          pattern = r"(<project\\b[^>]*>[\\s\\S]*?<modelVersion>[^<]+</modelVersion>[\\s\\S]*?<groupId>[^<]+</groupId>[\\s\\S]*?<artifactId>[^<]+</artifactId>[\\s\\S]*?<version>)[^<]+(</version>)"
-          updated, count = re.subn(pattern, rf"\\g<1>{version}\\g<2>", content, count=1)
+          # El primer elemento <version> del POM es project/version.
+          updated, count = re.subn(r"(<version>)[^<]*(</version>)",
+                                   lambda m: m.group(1) + version + m.group(2),
+                                   content, count=1)
           if count != 1:
               raise SystemExit("No se pudo actualizar project/version en pom.xml")
           pom.write_text(updated, encoding="utf-8")
 
           plugin = Path("src/main/resources/plugin.yml")
           content = plugin.read_text(encoding="utf-8")
-          updated, count = re.subn(r"(?m)^version:\\s*['\\"]?[^'\\"]+['\\"]?\\s*$",
-                                   f"version: '{version}'", content, count=1)
+          updated, count = re.subn(r"(?m)^version:.*$",
+                                   "version: '" + version + "'",
+                                   content, count=1)
           if count != 1:
               raise SystemExit("No se encontró version en plugin.yml")
           plugin.write_text(updated, encoding="utf-8")
           PY
+
+      - name: Validar versión Maven y plugin.yml
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mvn -B -N help:evaluate -Dexpression=project.version -q -DforceStdout > target-version.txt
+          ACTUAL="$(tr -d '\r\n' < target-version.txt)"
+          test "$ACTUAL" = "$VERSION" || { echo "Versión Maven inesperada: $ACTUAL (esperada $VERSION)"; exit 1; }
+          grep -Fx "version: '$VERSION'" src/main/resources/plugin.yml
+          echo "Versión validada: $VERSION"
 
       - name: Compilar con Maven
         run: mvn -B clean verify
