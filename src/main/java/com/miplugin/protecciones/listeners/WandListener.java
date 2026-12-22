@@ -55,7 +55,14 @@ public class WandListener implements Listener {
             return;
         }
 
-        Claim claim = plugin.getClaimManager().createClaim(player.getUniqueId(), world, centerX, centerZ, size);
+        Claim claim;
+        try {
+            claim = plugin.getClaimManager().createClaim(player.getUniqueId(), world, centerX, centerZ, size);
+        } catch (IllegalStateException ex) {
+            player.sendMessage(ChatColor.RED + "No se pudo guardar la protección. No se consumió el palo.");
+            plugin.getLogger().severe("No se pudo crear la protección de " + player.getName() + ": " + ex.getMessage());
+            return;
+        }
         plugin.getLivesManager().registerFirstClaimIfAbsent(player.getUniqueId(), block.getLocation());
 
         // Consumir el palo
