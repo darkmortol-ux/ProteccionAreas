@@ -68,18 +68,26 @@ public class LivesManager {
         return false;
     }
 
-    /** Registra una muerte y devuelve true si esta muerte fue la que dejó al jugador en 0 vidas (recién raideado). */
-    public boolean registerDeath(UUID player) {
-        if (player == null || !loadedSuccessfully) return false;
+    public enum DeathRegistrationResult {
+        SAVED,
+        RAIDED,
+        FAILED
+    }
+
+    /** Registra una muerte e informa explícitamente si la persistencia falló. */
+    public DeathRegistrationResult registerDeath(UUID player) {
+        if (player == null || !loadedSuccessfully) return DeathRegistrationResult.FAILED;
         int before = getRemainingLives(player);
         Integer previous = deaths.get(player);
         deaths.put(player, Math.min(1_000_000, getDeaths(player) + 1));
         if (!save()) {
             if (previous == null) deaths.remove(player); else deaths.put(player, previous);
-            return false;
+            return DeathRegistrationResult.FAILED;
         }
         int after = getRemainingLives(player);
-        return before > 0 && after <= 0;
+        return before > 0 && after <= 0
+                ? DeathRegistrationResult.RAIDED
+                : DeathRegistrationResult.SAVED;
     }
 
     /**
