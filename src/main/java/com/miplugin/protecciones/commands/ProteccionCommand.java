@@ -139,14 +139,37 @@ public class ProteccionCommand implements CommandExecutor, TabCompleter {
         OfflinePlayer target = plugin.getServer().getOfflinePlayer(args[1]);
         UUID targetId = target.getUniqueId();
 
+        boolean changed;
         if (trust) {
-            claim.getTrusted().add(targetId);
-            player.sendMessage(ChatColor.GREEN + args[1] + " ahora puede usar cofres y bloques dentro de tu protección.");
+            changed = claim.getTrusted().add(targetId);
         } else {
-            claim.getTrusted().remove(targetId);
-            player.sendMessage(ChatColor.YELLOW + args[1] + " ya no tiene acceso a tu protección.");
+            changed = claim.getTrusted().remove(targetId);
         }
-        plugin.getClaimManager().save();
+
+        if (!changed) {
+            player.sendMessage(trust
+                    ? ChatColor.YELLOW + args[1] + " ya tenía acceso a esta protección."
+                    : ChatColor.YELLOW + args[1] + " no tenía acceso a esta protección.");
+            return;
+        }
+
+        if (!plugin.getClaimManager().save()) {
+            // Revertir el cambio en memoria si no pudo persistirse en claims.yml.
+            if (trust) {
+                claim.getTrusted().remove(targetId);
+            } else {
+                claim.getTrusted().add(targetId);
+            }
+            player.sendMessage(ChatColor.RED
+                    + "No se pudo guardar el cambio de confianza. Se revirtió la operación; inténtalo más tarde.");
+            plugin.getLogger().severe("No se pudo guardar el cambio de confianza de "
+                    + player.getName() + " para " + targetId + " en la protección " + claim.getId() + ".");
+            return;
+        }
+
+        player.sendMessage(trust
+                ? ChatColor.GREEN + args[1] + " ahora puede usar cofres y bloques dentro de tu protección."
+                : ChatColor.YELLOW + args[1] + " ya no tiene acceso a tu protección.");
     }
 
     private void handleInfo(Player player) {
@@ -194,7 +217,13 @@ public class ProteccionCommand implements CommandExecutor, TabCompleter {
             player.sendMessage(ChatColor.RED + "Solo el dueño puede eliminar esta protección.");
             return;
         }
-        plugin.getClaimManager().deleteClaim(claim);
+        if (!plugin.getClaimManager().deleteClaim(claim)) {
+            player.sendMessage(ChatColor.RED
+                    + "No se pudo guardar la eliminación. La protección se conservó; inténtalo más tarde.");
+            plugin.getLogger().severe("No se pudo eliminar la protección " + claim.getId()
+                    + " solicitada por " + player.getName() + ". La operación fue revertida.");
+            return;
+        }
         player.sendMessage(ChatColor.GREEN + "Protección eliminada.");
     }
 
