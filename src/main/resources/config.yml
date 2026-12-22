@@ -43,16 +43,16 @@ lives-purchase:
 # ==========================================================
 #  ⚠️ ADVERTENCIA - USAR CON PRECAUCIÓN ⚠️
 # ==========================================================
-# Si "tnt-destroys-everything" está en true, la TNT DE USO PESADO deja de respetar
-# la lista de "protected-blocks" de abajo: destruirá TODO por igual dentro de una
-# protección, incluyendo cofres, hornos, mesas de encantamiento, etc. Los jugadores
-# raideados perderán sus objetos guardados sin ninguna protección. Actívalo solo si
-# entiendes bien esta consecuencia; por defecto está desactivado.
+# Si "tnt-destroys-everything" está en true, la TNT DE USO PESADO ignora la lista
+# configurable "protected-blocks" y destruye bloques de construcción dentro de claims.
+# IMPORTANTE: los contenedores y los bloques críticos protegidos internamente por el
+# plugin (por ejemplo spawners, vaults y bloques de almacenamiento) NUNCA se destruyen.
+# Esta protección de seguridad no puede desactivarse desde la configuración.
 tnt-destroys-everything: false
 
-# Bloques que NUNCA se destruyen, ni siquiera con la TNT especial
-# (ignorado por completo si "tnt-destroys-everything" está en true).
-# Son los bloques "de utilidad" para el jugador (cofres, mesas, etc.)
+# Bloques adicionales que no se destruyen con TNT pesada.
+# Si "tnt-destroys-everything" está en true, esta lista configurable se ignora.
+# Los contenedores y bloques críticos internos siguen protegidos en cualquier modo.
 protected-blocks:
   - CHEST
   - TRAPPED_CHEST
@@ -78,6 +78,21 @@ protected-blocks:
   - SHULKER_BOX
   - BEACON
   - LECTERN
+  - SPAWNER
+  - TRIAL_SPAWNER
+  - VAULT
+  - HOPPER
+  - DISPENSER
+  - DROPPER
+  - CRAFTER
+  - BEEHIVE
+  - BEE_NEST
+  - END_PORTAL_FRAME
+  - END_GATEWAY
+  - RESPAWN_ANCHOR
+  - CONDUIT
+  - JUKEBOX
+  - DECORATED_POT
 
 # Texto que se muestra sobre la cabeza del jugador mientras tiene vidas
 lives-tag-format: "&7[Vidas: %vidas%]"
