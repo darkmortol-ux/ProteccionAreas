@@ -70,9 +70,14 @@ public class LivesManager {
 
     /** Registra una muerte y devuelve true si esta muerte fue la que dejó al jugador en 0 vidas (recién raideado). */
     public boolean registerDeath(UUID player) {
+        if (player == null || !loadedSuccessfully) return false;
         int before = getRemainingLives(player);
+        Integer previous = deaths.get(player);
         deaths.put(player, Math.min(1_000_000, getDeaths(player) + 1));
-        save();
+        if (!save()) {
+            if (previous == null) deaths.remove(player); else deaths.put(player, previous);
+            return false;
+        }
         int after = getRemainingLives(player);
         return before > 0 && after <= 0;
     }
@@ -96,17 +101,34 @@ public class LivesManager {
         if (milestonesEarned <= alreadyAwarded) return 0;
 
         int newLives = milestonesEarned - alreadyAwarded;
+        Integer previousBonus = bonusLives.get(id);
+        long updatedBonus = (long) getBonusLives(id) + newLives;
+        if (updatedBonus > 1_000_000L) return 0;
+
+        // Persistir el hito y las vidas en una sola escritura. Si falla, revertir
+        // ambos valores para que el hito pueda reintentarse sin perder ni duplicar vidas.
         playtimeMilestonesAwarded.put(id, milestonesEarned);
-        addBonusLives(id, newLives);
+        bonusLives.put(id, (int) updatedBonus);
+        if (!save()) {
+            if (alreadyAwarded == 0) playtimeMilestonesAwarded.remove(id);
+            else playtimeMilestonesAwarded.put(id, alreadyAwarded);
+            if (previousBonus == null) bonusLives.remove(id);
+            else bonusLives.put(id, previousBonus);
+            return 0;
+        }
         return newLives;
     }
 
     /** Registra la ubicación de la PRIMERA protección que el jugador haya creado en su vida (no se sobreescribe). */
     public void registerFirstClaimIfAbsent(UUID player, Location loc) {
-        if (loc == null || loc.getWorld() == null || firstClaimCoords.containsKey(player)) return;
+        if (player == null || loc == null || loc.getWorld() == null
+                || firstClaimCoords.containsKey(player) || !loadedSuccessfully) return;
         firstClaimCoords.put(player, new int[]{loc.getBlockX(), loc.getBlockZ()});
-        firstClaimWorld.put(player, loc.getWorld() != null ? loc.getWorld().getName() : "world");
-        save();
+        firstClaimWorld.put(player, loc.getWorld().getName());
+        if (!save()) {
+            firstClaimCoords.remove(player);
+            firstClaimWorld.remove(player);
+        }
     }
 
     public int[] getFirstClaimCoords(UUID player) {
