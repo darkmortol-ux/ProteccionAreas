@@ -103,14 +103,17 @@ public class VidasCommand implements CommandExecutor {
             sender.sendMessage(ChatColor.RED + "La cantidad debe ser distinta de cero.");
             return true;
         }
-        plugin.getLivesManager().addBonusLives(target.getUniqueId(), amount);
+        if (!plugin.getLivesManager().addBonusLives(target.getUniqueId(), amount)) {
+            sender.sendMessage(ChatColor.RED + "No se pudieron guardar los cambios de vidas. No se aplicó la modificación; revisa la consola y el archivo vidas.yml.");
+            return true;
+        }
         if (target.isOnline() && target.getPlayer() != null) {
             plugin.getNametagManager().updateTag(target.getPlayer());
         }
 
         int remaining = plugin.getLivesManager().getRemainingLives(target.getUniqueId());
         sender.sendMessage(ChatColor.GREEN + (amount >= 0 ? "Diste " : "Quitaste ") + Math.abs((long) amount)
-                + " vida(s) " + (amount >= 0 ? "a " : "a ") + target.getName()
+                + " vida(s) a " + target.getName()
                 + ". Ahora tiene " + remaining + " vidas.");
         return true;
     }
