@@ -24,27 +24,71 @@ jobs:
           java-version: '21'
           cache: 'maven'
 
+      - name: Calcular versión según número de ejecución
+        id: version
+        shell: bash
+        run: |
+          if [ "${GITHUB_RUN_NUMBER}" -lt 90 ]; then
+            echo "Esta regla requiere ejecuciones desde la número 90." >&2
+            exit 1
+          fi
+          VERSION="1.9.$((GITHUB_RUN_NUMBER - 90))"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Compilando ProteccionesAreas versión $VERSION (ejecución $GITHUB_RUN_NUMBER)"
+
+      - name: Aplicar versión a Maven y plugin.yml
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          version = os.environ["VERSION"]
+          pom = Path("pom.xml")
+          tree = ET.parse(pom)
+          root = tree.getroot()
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          node = root.find("m:version", ns)
+          if node is None:
+              raise SystemExit("No se encontró project/version en pom.xml")
+          node.text = version
+          tree.write(pom, encoding="UTF-8", xml_declaration=True)
+
+          plugin = Path("src/main/resources/plugin.yml")
+          text = plugin.read_text(encoding="utf-8")
+          import re
+          text, count = re.subn(r"(?m)^version:\s*['\"]?[^'\"]+['\"]?\s*$",
+                                f"version: '{version}'", text, count=1)
+          if count != 1:
+              raise SystemExit("No se encontró version en plugin.yml")
+          plugin.write_text(text, encoding="utf-8")
+          PY
+
       - name: Compilar con Maven
         run: mvn -B clean verify
 
       - name: Subir el .jar como artefacto
         uses: actions/upload-artifact@v4
         with:
-          name: ProteccionesAreas-jar
+          name: ProteccionesAreas-${{ steps.version.outputs.version }}
           path: |
-            target/*.jar
+            target/ProteccionesAreas-${{ steps.version.outputs.version }}.jar
             !target/original-*.jar
+          if-no-files-found: error
 
-      - name: Publicar/actualizar Release con el .jar
+      - name: Publicar Release versionado
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: "Última compilación"
+          tag_name: v${{ steps.version.outputs.version }}
+          name: "ProteccionesAreas v${{ steps.version.outputs.version }}"
           body: |
-            Compilación automática más reciente del plugin ProteccionesAreas.
-            Generada desde el commit ${{ github.sha }}.
-          files: target/ProteccionesAreas-1.0.0.jar
+            Versión generada automáticamente según el número de ejecución de GitHub Actions.
+            Ejecución: ${{ github.run_number }}
+            Commit: ${{ github.sha }}
+          files: target/ProteccionesAreas-${{ steps.version.outputs.version }}.jar
           make_latest: true
           prerelease: false
         env:
