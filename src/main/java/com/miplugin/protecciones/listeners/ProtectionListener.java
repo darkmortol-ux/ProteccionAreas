@@ -60,8 +60,13 @@ public class ProtectionListener implements Listener {
     @EventHandler
     public void onBreak(BlockBreakEvent event) {
         Claim claim = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
-        if (claim == null) return;
         Player player = event.getPlayer();
+        if (!canBuildInWorldGuard(player, event.getBlock().getLocation())) {
+            event.setCancelled(true);
+            player.sendMessage(ChatColor.RED + "WorldGuard no permite modificar este bloque.");
+            return;
+        }
+        if (claim == null) return;
         if (canBuild(player, claim)) return;
 
         event.setCancelled(true);
@@ -71,11 +76,16 @@ public class ProtectionListener implements Listener {
     @EventHandler
     public void onPlace(BlockPlaceEvent event) {
         Claim claim = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
+        Player player = event.getPlayer();
+        if (!canBuildInWorldGuard(player, event.getBlock().getLocation())) {
+            event.setCancelled(true);
+            player.sendMessage(ChatColor.RED + "WorldGuard no permite colocar bloques aquí.");
+            return;
+        }
         if (claim == null) {
             trackIfHeavyTnt(event);
             return;
         }
-        Player player = event.getPlayer();
         if (!canBuild(player, claim)) {
             event.setCancelled(true);
             player.sendMessage(ChatColor.RED + "Esta zona está protegida. No puedes colocar bloques aquí.");
@@ -96,6 +106,11 @@ public class ProtectionListener implements Listener {
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK && event.getAction() != Action.PHYSICAL) return;
         Block block = event.getClickedBlock();
         if (block == null) return;
+        if (!canInteractInWorldGuard(event.getPlayer(), block.getLocation())) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(ChatColor.RED + "WorldGuard no permite interactuar aquí.");
+            return;
+        }
 
         // La colocación de entidades (armor stands, barcos y vagonetas) no genera
         // BlockPlaceEvent. Validarla aquí evita introducir entidades en claims ajenos.
@@ -184,7 +199,8 @@ public class ProtectionListener implements Listener {
     public void onBucketEmpty(PlayerBucketEmptyEvent event) {
         Block target = event.getBlockClicked().getRelative(event.getBlockFace());
         Claim claim = plugin.getClaimManager().getClaimAt(target.getLocation());
-        if (claim != null && !canBuild(event.getPlayer(), claim)) {
+        if (!canBuildInWorldGuard(event.getPlayer(), target.getLocation())
+                || (claim != null && !canBuild(event.getPlayer(), claim))) {
             event.setCancelled(true);
             event.getPlayer().sendMessage(ChatColor.RED + "No puedes colocar líquidos dentro de esta protección.");
         }
@@ -193,7 +209,8 @@ public class ProtectionListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onBucketFill(PlayerBucketFillEvent event) {
         Claim claim = plugin.getClaimManager().getClaimAt(event.getBlockClicked().getLocation());
-        if (claim != null && !canBuild(event.getPlayer(), claim)) {
+        if (!canBuildInWorldGuard(event.getPlayer(), event.getBlockClicked().getLocation())
+                || (claim != null && !canBuild(event.getPlayer(), claim))) {
             event.setCancelled(true);
             event.getPlayer().sendMessage(ChatColor.RED + "No puedes retirar líquidos de esta protección.");
         }
@@ -274,10 +291,10 @@ public class ProtectionListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onBlockIgnite(BlockIgniteEvent event) {
         Claim claim = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
-        if (claim == null) return;
-
         Player igniter = event.getPlayer();
-        if (igniter == null || !canBuild(igniter, claim)) {
+        if (claim == null && igniter == null) return;
+        if (igniter == null || !canBuildInWorldGuard(igniter, event.getBlock().getLocation())
+                || (claim != null && !canBuild(igniter, claim))) {
             event.setCancelled(true);
             if (igniter != null) {
                 igniter.sendMessage(ChatColor.RED + "No puedes iniciar fuego dentro de esta protección.");
@@ -309,6 +326,20 @@ public class ProtectionListener implements Listener {
         if (holder instanceof BlockState state) return state.getLocation();
         if (holder instanceof DoubleChest doubleChest) return doubleChest.getLocation();
         return null;
+    }
+
+    private boolean canBuildInWorldGuard(Player player, org.bukkit.Location location) {
+        org.bukkit.plugin.Plugin wg = plugin.getServer().getPluginManager().getPlugin("WorldGuard");
+        if (wg == null || !wg.isEnabled()) return true;
+        var hook = plugin.getWorldGuardHook();
+        return hook != null && hook.canBuild(player, location);
+    }
+
+    private boolean canInteractInWorldGuard(Player player, org.bukkit.Location location) {
+        org.bukkit.plugin.Plugin wg = plugin.getServer().getPluginManager().getPlugin("WorldGuard");
+        if (wg == null || !wg.isEnabled()) return true;
+        var hook = plugin.getWorldGuardHook();
+        return hook != null && hook.canInteract(player, location);
     }
 
     private boolean canBuild(Player player, Claim claim) {
