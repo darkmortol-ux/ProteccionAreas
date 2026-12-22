@@ -125,18 +125,29 @@ public class ClaimManager {
         if (overlapsAny(world, centerX, centerZ, sizeBlocks)) {
             throw new IllegalArgumentException("La protección se solapa con otra existente.");
         }
+        if (!loadedSuccessfully) {
+            throw new IllegalStateException("Los datos de protecciones no se cargaron correctamente; no se permiten cambios.");
+        }
         Claim claim = new Claim(UUID.randomUUID(), owner, world, centerX, centerZ, sizeBlocks, System.currentTimeMillis());
         claimsById.put(claim.getId(), claim);
         indexClaim(claim);
-        save();
+        if (!save()) {
+            claimsById.remove(claim.getId());
+            unindexClaim(claim);
+            throw new IllegalStateException("No se pudo guardar la protección. No se aplicaron los cambios.");
+        }
         return claim;
     }
 
-    public void deleteClaim(Claim claim) {
-        if (claim == null) return;
-        claimsById.remove(claim.getId());
-        unindexClaim(claim);
-        save();
+    public boolean deleteClaim(Claim claim) {
+        if (claim == null || !loadedSuccessfully) return false;
+        Claim existing = claimsById.remove(claim.getId());
+        if (existing == null) return false;
+        unindexClaim(existing);
+        if (save()) return true;
+        claimsById.put(existing.getId(), existing);
+        indexClaim(existing);
+        return false;
     }
 
     private void recoverBackupIfPrimaryUnreadable(String rootKey, String backupName) {
@@ -236,10 +247,10 @@ public class ClaimManager {
         plugin.getLogger().info("Se cargaron " + claimsById.size() + " protecciones correctamente.");
     }
 
-    public void save() {
+    public boolean save() {
         if (!loadedSuccessfully) {
             plugin.getLogger().severe("Se omitió el guardado de claims.yml porque la carga no terminó correctamente. El archivo original se conserva.");
-            return;
+            return false;
         }
         YamlConfiguration yaml = new YamlConfiguration();
         for (Claim claim : claimsById.values()) {
@@ -259,33 +270,58 @@ public class ClaimManager {
             yaml.set(path + ".trusted", trustedList);
         }
 
+        File tempFile = new File(plugin.getDataFolder(), "claims.yml.tmp");
+        File backupTemp = new File(plugin.getDataFolder(), "claims.yml.bak.tmp");
         try {
             if (!plugin.getDataFolder().exists() && !plugin.getDataFolder().mkdirs()) {
                 throw new IOException("No se pudo crear el directorio de datos.");
             }
 
-            // Escribir y validar el temporal antes de reemplazar el archivo principal.
-            File tempFile = new File(plugin.getDataFolder(), "claims.yml.tmp");
+            // Escribir y volver a leer el temporal antes de tocar los archivos válidos.
             yaml.save(tempFile);
             YamlConfiguration verification = new YamlConfiguration();
             verification.load(tempFile);
-            if (verification.getConfigurationSection("claims") == null && !claimsById.isEmpty()) {
+            var verifiedClaims = verification.getConfigurationSection("claims");
+            if ((verifiedClaims == null && !claimsById.isEmpty())
+                    || (verifiedClaims != null && verifiedClaims.getKeys(false).size() != claimsById.size())) {
                 throw new IOException("La verificación del archivo temporal de claims falló.");
             }
 
-            // Mantener una copia recuperable del último archivo válido.
+            // Preparar el respaldo en otro temporal para no dejar un .bak parcial.
             if (file.exists()) {
-                File backup = new File(plugin.getDataFolder(), "claims.yml.bak");
-                Files.copy(file.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                YamlConfiguration current = new YamlConfiguration();
+                current.load(file);
+                if (!current.getKeys(false).isEmpty()
+                        && current.getConfigurationSection("claims") == null) {
+                    throw new IOException("El archivo actual de claims no es válido; se conserva el respaldo existente.");
+                }
+                Files.copy(file.toPath(), backupTemp.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                YamlConfiguration backupCheck = new YamlConfiguration();
+                backupCheck.load(backupTemp);
+                if (!backupCheck.getKeys(false).isEmpty()
+                        && backupCheck.getConfigurationSection("claims") == null) {
+                    throw new IOException("No se pudo validar el respaldo temporal de claims.");
+                }
+                moveReplacing(backupTemp, new File(plugin.getDataFolder(), "claims.yml.bak"));
             }
-            try {
-                Files.move(tempFile.toPath(), file.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException ex) {
-                Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
+
+            moveReplacing(tempFile, file);
+            return true;
         } catch (IOException | InvalidConfigurationException e) {
             plugin.getLogger().severe("No se pudo guardar claims.yml de forma segura: " + e.getMessage());
+            return false;
+        } finally {
+            try { Files.deleteIfExists(tempFile.toPath()); } catch (IOException ignored) { }
+            try { Files.deleteIfExists(backupTemp.toPath()); } catch (IOException ignored) { }
+        }
+    }
+
+    private void moveReplacing(File source, File target) throws IOException {
+        try {
+            Files.move(source.toPath(), target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
     }
 }
