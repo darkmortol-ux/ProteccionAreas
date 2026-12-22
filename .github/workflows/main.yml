@@ -42,28 +42,26 @@ jobs:
         run: |
           python3 - <<'PY'
           import os
+          import re
           from pathlib import Path
-          import xml.etree.ElementTree as ET
 
           version = os.environ["VERSION"]
           pom = Path("pom.xml")
-          tree = ET.parse(pom)
-          root = tree.getroot()
-          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
-          node = root.find("m:version", ns)
-          if node is None:
-              raise SystemExit("No se encontró project/version en pom.xml")
-          node.text = version
-          tree.write(pom, encoding="UTF-8", xml_declaration=True)
+          content = pom.read_text(encoding="utf-8")
+          # Reemplazar solo la versión del proyecto, sin reserializar XML ni alterar namespaces.
+          pattern = r"(<project\\b[^>]*>[\\s\\S]*?<modelVersion>[^<]+</modelVersion>[\\s\\S]*?<groupId>[^<]+</groupId>[\\s\\S]*?<artifactId>[^<]+</artifactId>[\\s\\S]*?<version>)[^<]+(</version>)"
+          updated, count = re.subn(pattern, rf"\\g<1>{version}\\g<2>", content, count=1)
+          if count != 1:
+              raise SystemExit("No se pudo actualizar project/version en pom.xml")
+          pom.write_text(updated, encoding="utf-8")
 
           plugin = Path("src/main/resources/plugin.yml")
-          text = plugin.read_text(encoding="utf-8")
-          import re
-          text, count = re.subn(r"(?m)^version:\s*['\"]?[^'\"]+['\"]?\s*$",
-                                f"version: '{version}'", text, count=1)
+          content = plugin.read_text(encoding="utf-8")
+          updated, count = re.subn(r"(?m)^version:\\s*['\\"]?[^'\\"]+['\\"]?\\s*$",
+                                   f"version: '{version}'", content, count=1)
           if count != 1:
               raise SystemExit("No se encontró version en plugin.yml")
-          plugin.write_text(text, encoding="utf-8")
+          plugin.write_text(updated, encoding="utf-8")
           PY
 
       - name: Compilar con Maven
