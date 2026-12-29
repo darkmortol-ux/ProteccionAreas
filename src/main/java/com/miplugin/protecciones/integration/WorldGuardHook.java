@@ -6,51 +6,58 @@ import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.protection.flags.Flags;
 import com.sk89q.worldguard.protection.regions.RegionQuery;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+
 /**
- * Puente opcional con WorldGuard. Esta clase SOLO se instancia (y por lo tanto solo
- * se carga en la JVM) si el plugin "WorldGuard" está presente en el servidor — así,
- * en servidores sin WorldGuard, estas clases nunca se referencian y no hay riesgo
- * de errores de classloading.
- *
- * Objetivo: antes de crear una protección, verificamos que el jugador tenga permiso
- * de construir (según el flag BUILD de WorldGuard) en el área elegida, para evitar que
- * el sistema de protecciones de este plugin choque con regiones ya definidas por
- * WorldGuard (por ejemplo, el spawn del servidor).
+ * Puente opcional con WorldGuard. Solo se instancia cuando WorldGuard está habilitado.
+ * Ante cualquier error de consulta, deniega la acción (fail-closed).
  */
 public class WorldGuardHook {
 
+    private static final long LOG_INTERVAL_MILLIS = 60_000L;
+    private static final ConcurrentMap<String, Long> LAST_LOGGED = new ConcurrentHashMap<>();
+
     public WorldGuardHook() {
-        // El solo hecho de instanciar esta clase ya fuerza a la JVM a cargar las
-        // clases de WorldGuard referenciadas arriba; si la versión instalada en el
-        // servidor no es compatible, fallará aquí con un error claro en consola en
-        // vez de fallar silenciosamente más adelante durante el juego.
     }
 
-    /** Verifica si el jugador puede construir (flag BUILD) en esa ubicación según WorldGuard. */
+    /** Verifica el flag BUILD de WorldGuard. */
     public boolean canBuild(Player player, Location location) {
         try {
             LocalPlayer localPlayer = WorldGuardPlugin.inst().wrapPlayer(player);
             RegionQuery query = WorldGuard.getInstance().getPlatform().getRegionContainer().createQuery();
             return query.testState(BukkitAdapter.adapt(location), localPlayer, Flags.BUILD);
-        } catch (Throwable t) {
-            // Seguridad: si WorldGuard no puede validar la ubicación, denegamos
-            // la creación para evitar que un error de integración permita saltarse regiones.
+        } catch (Throwable error) {
+            logFailure("canBuild", error);
             return false;
         }
     }
 
-    /** Verifica el flag INTERACT de WorldGuard para usar bloques y mecanismos. */
+    /** Verifica el flag INTERACT de WorldGuard. */
     public boolean canInteract(Player player, Location location) {
         try {
             LocalPlayer localPlayer = WorldGuardPlugin.inst().wrapPlayer(player);
             RegionQuery query = WorldGuard.getInstance().getPlatform().getRegionContainer().createQuery();
             return query.testState(BukkitAdapter.adapt(location), localPlayer, Flags.INTERACT);
-        } catch (Throwable t) {
+        } catch (Throwable error) {
+            logFailure("canInteract", error);
             return false;
+        }
+    }
+
+    private void logFailure(String operation, Throwable error) {
+        long now = System.currentTimeMillis();
+        String key = operation + ":" + error.getClass().getName();
+        Long previous = LAST_LOGGED.put(key, now);
+        if (previous == null || now - previous >= LOG_INTERVAL_MILLIS) {
+            Bukkit.getLogger().severe("[ProteccionesAreas] Falló la consulta de WorldGuard en "
+                    + operation + "; la acción fue denegada por seguridad. Causa: "
+                    + error.getClass().getSimpleName() + ": " + String.valueOf(error.getMessage()));
         }
     }
 
