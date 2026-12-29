@@ -239,7 +239,7 @@ public class ProtectionListener implements Listener {
         Claim source = plugin.getClaimManager().getClaimAt(sourceLocation);
         Claim destination = plugin.getClaimManager().getClaimAt(destinationLocation);
         if (!sameClaim(source, destination)
-                || !worldGuardAllowsAutomation(sourceLocation, List.of(destinationLocation), BlockFace.SELF)) {
+                || !worldGuardAllowsAutomation(sourceLocation, List.of(destinationLocation.getBlock()), BlockFace.SELF)) {
             event.setCancelled(true);
         }
     }
@@ -256,7 +256,7 @@ public class ProtectionListener implements Listener {
         Claim inventoryClaim = plugin.getClaimManager().getClaimAt(inventoryLocation);
         Claim itemClaim = plugin.getClaimManager().getClaimAt(event.getItem().getLocation());
         if (!sameClaim(inventoryClaim, itemClaim)
-                || !worldGuardAllowsAutomation(inventoryLocation, List.of(event.getItem().getLocation()), BlockFace.SELF)) {
+                || !worldGuardAllowsAutomation(inventoryLocation, List.of(event.getItem().getLocation().getBlock()), BlockFace.SELF)) {
             event.setCancelled(true);
         }
     }
