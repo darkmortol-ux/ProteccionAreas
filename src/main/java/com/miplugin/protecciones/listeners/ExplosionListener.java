@@ -174,6 +174,16 @@ public class ExplosionListener implements Listener {
         while (it.hasNext()) {
             Block block = it.next();
             Claim claim = plugin.getClaimManager().getClaimAt(block.getLocation());
+            org.bukkit.plugin.Plugin worldGuard = plugin.getServer().getPluginManager().getPlugin("WorldGuard");
+            if (worldGuard != null && worldGuard.isEnabled()) {
+                var hook = plugin.getWorldGuardHook();
+                // Una explosión no tiene jugador responsable fiable: ante regiones restrictivas
+                // o fallo de consulta, retirar el bloque de la lista de daño.
+                if (hook == null || !hook.canBuildAt(block.getLocation())) {
+                    it.remove();
+                    continue;
+                }
+            }
             if (claim == null) continue; // fuera de cualquier protección: comportamiento vanilla normal
  
             if (!isHeavy) {

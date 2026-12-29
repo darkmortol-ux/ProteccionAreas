@@ -149,14 +149,18 @@ public class ProtectionListener implements Listener {
      */
     @EventHandler(ignoreCancelled = true)
     public void onPistonExtend(BlockPistonExtendEvent event) {
-        if (crossesClaimBoundary(event.getBlock(), event.getBlocks(), event.getDirection())) {
+        if (crossesClaimBoundary(event.getBlock(), event.getBlocks(), event.getDirection())
+                || !worldGuardAllowsAutomation(event.getBlock().getLocation(), event.getBlocks(),
+                    event.getDirection())) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onPistonRetract(BlockPistonRetractEvent event) {
-        if (crossesClaimBoundary(event.getBlock(), event.getBlocks(), event.getDirection().getOppositeFace())) {
+        BlockFace movement = event.getDirection().getOppositeFace();
+        if (crossesClaimBoundary(event.getBlock(), event.getBlocks(), movement)
+                || !worldGuardAllowsAutomation(event.getBlock().getLocation(), event.getBlocks(), movement)) {
             event.setCancelled(true);
         }
     }
@@ -186,7 +190,8 @@ public class ProtectionListener implements Listener {
     public void onFluidFlow(BlockFromToEvent event) {
         Claim source = plugin.getClaimManager().getClaimAt(event.getBlock().getLocation());
         Claim destination = plugin.getClaimManager().getClaimAt(event.getToBlock().getLocation());
-        if (!sameClaim(source, destination)) {
+        if (!sameClaim(source, destination)
+                || !worldGuardAllowsAutomation(event.getBlock().getLocation(), List.of(event.getToBlock()), BlockFace.SELF)) {
             event.setCancelled(true);
         }
     }
@@ -233,7 +238,8 @@ public class ProtectionListener implements Listener {
         }
         Claim source = plugin.getClaimManager().getClaimAt(sourceLocation);
         Claim destination = plugin.getClaimManager().getClaimAt(destinationLocation);
-        if (!sameClaim(source, destination)) {
+        if (!sameClaim(source, destination)
+                || !worldGuardAllowsAutomation(sourceLocation, List.of(destinationLocation.getBlock()), BlockFace.SELF)) {
             event.setCancelled(true);
         }
     }
@@ -249,7 +255,8 @@ public class ProtectionListener implements Listener {
         }
         Claim inventoryClaim = plugin.getClaimManager().getClaimAt(inventoryLocation);
         Claim itemClaim = plugin.getClaimManager().getClaimAt(event.getItem().getLocation());
-        if (!sameClaim(inventoryClaim, itemClaim)) {
+        if (!sameClaim(inventoryClaim, itemClaim)
+                || !worldGuardAllowsAutomation(inventoryLocation, List.of(event.getItem().getLocation().getBlock()), BlockFace.SELF)) {
             event.setCancelled(true);
         }
     }
@@ -279,7 +286,8 @@ public class ProtectionListener implements Listener {
         Block targetBlock = sourceBlock.getRelative(directional.getFacing());
         Claim source = plugin.getClaimManager().getClaimAt(sourceBlock.getLocation());
         Claim target = plugin.getClaimManager().getClaimAt(targetBlock.getLocation());
-        if (!sameClaim(source, target)) {
+        if (!sameClaim(source, target)
+                || !worldGuardAllowsAutomation(sourceBlock.getLocation(), List.of(targetBlock), BlockFace.SELF)) {
             event.setCancelled(true);
         }
     }
@@ -313,6 +321,21 @@ public class ProtectionListener implements Listener {
         if (claim != null) {
             event.setCancelled(true);
         }
+    }
+
+
+    /** Consulta WorldGuard en los extremos de mecanismos sin actor jugador. */
+    private boolean worldGuardAllowsAutomation(org.bukkit.Location source, List<Block> affectedBlocks, BlockFace movement) {
+        org.bukkit.plugin.Plugin wg = plugin.getServer().getPluginManager().getPlugin("WorldGuard");
+        if (wg == null || !wg.isEnabled()) return true;
+        var hook = plugin.getWorldGuardHook();
+        if (hook == null || source == null || !hook.canBuildAt(source)) return false;
+        for (Block affected : affectedBlocks) {
+            if (affected == null || !hook.canBuildAt(affected.getLocation())) return false;
+            if (movement != BlockFace.SELF
+                    && !hook.canBuildAt(affected.getRelative(movement).getLocation())) return false;
+        }
+        return true;
     }
 
     private org.bukkit.Location getInventoryLocation(Inventory inventory) {
