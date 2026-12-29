@@ -50,6 +50,31 @@ public class WorldGuardHook {
         }
     }
 
+    /**
+     * Consulta BUILD para mecanismos automáticos sin jugador responsable.
+     * WorldGuard evalúa las reglas regionales/globales sin atribuir un actor.
+     */
+    public boolean canBuildAt(Location location) {
+        try {
+            RegionQuery query = WorldGuard.getInstance().getPlatform().getRegionContainer().createQuery();
+            return query.testState(BukkitAdapter.adapt(location), null, Flags.BUILD);
+        } catch (Throwable error) {
+            logFailure("canBuildAt", error);
+            return false;
+        }
+    }
+
+    /** Consulta INTERACT para mecanismos automáticos sin jugador responsable. */
+    public boolean canInteractAt(Location location) {
+        try {
+            RegionQuery query = WorldGuard.getInstance().getPlatform().getRegionContainer().createQuery();
+            return query.testState(BukkitAdapter.adapt(location), null, Flags.INTERACT);
+        } catch (Throwable error) {
+            logFailure("canInteractAt", error);
+            return false;
+        }
+    }
+
     private void logFailure(String operation, Throwable error) {
         long now = System.currentTimeMillis();
         String key = operation + ":" + error.getClass().getName();
