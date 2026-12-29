@@ -325,13 +325,15 @@ public class ProtectionListener implements Listener {
 
 
     /** Consulta WorldGuard en los extremos de mecanismos sin actor jugador. */
-    private boolean worldGuardAllowsAutomation(org.bukkit.Location source, List<Block> destinations, BlockFace ignored) {
+    private boolean worldGuardAllowsAutomation(org.bukkit.Location source, List<Block> affectedBlocks, BlockFace movement) {
         org.bukkit.plugin.Plugin wg = plugin.getServer().getPluginManager().getPlugin("WorldGuard");
         if (wg == null || !wg.isEnabled()) return true;
         var hook = plugin.getWorldGuardHook();
         if (hook == null || source == null || !hook.canBuildAt(source)) return false;
-        for (Block destination : destinations) {
-            if (destination == null || !hook.canBuildAt(destination.getLocation())) return false;
+        for (Block affected : affectedBlocks) {
+            if (affected == null || !hook.canBuildAt(affected.getLocation())) return false;
+            if (movement != BlockFace.SELF
+                    && !hook.canBuildAt(affected.getRelative(movement).getLocation())) return false;
         }
         return true;
     }
