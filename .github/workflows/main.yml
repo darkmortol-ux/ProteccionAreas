@@ -63,34 +63,35 @@ jobs:
         run: |
           python3 - <<'PY'
           import os
-          import re
+          import xml.etree.ElementTree as ET
           from pathlib import Path
 
           version = os.environ["VERSION"]
           pom = Path("pom.xml")
-          content = pom.read_text(encoding="utf-8")
-          replacements = {
-              r"(?s)(<artifactId>ProteccionesAreas</artifactId>\s*<version>)[^<]*(</version>)": version,
-              r"(<maven.compiler.release>)[^<]*(</maven.compiler.release>)": os.environ["JAVA_RELEASE"],
-              r"(<paper.api.version>)[^<]*(</paper.api.version>)": os.environ["PAPER_API"],
-          }
-          for pattern, value in replacements.items():
-              content, count = re.subn(pattern, lambda m: m.group(1) + value + m.group(2),
-                                       content, count=1)
-              if count != 1:
-                  raise SystemExit("No se pudo actualizar el POM: " + pattern)
-          pom.write_text(content, encoding="utf-8")
+          tree = ET.parse(pom)
+          root = tree.getroot()
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          project_version = root.find("m:version", ns)
+          properties = root.find("m:properties", ns)
+          if project_version is None or properties is None:
+              raise SystemExit("No se encontraron version o properties en pom.xml")
+          project_version.text = version
+          properties.find("m:maven.compiler.release", ns).text = os.environ["JAVA_RELEASE"]
+          properties.find("m:paper.api.version", ns).text = os.environ["PAPER_API"]
+          tree.write(pom, encoding="UTF-8", xml_declaration=True)
 
           plugin = Path("src/main/resources/plugin.yml")
-          content = plugin.read_text(encoding="utf-8")
-          for pattern, value, label in [
-              (r"(?m)^version:.*$", "version: '" + version + "'", "version"),
-              (r"(?m)^api-version:.*$", "api-version: '" + os.environ["API_VERSION"] + "'", "api-version"),
-          ]:
-              content, count = re.subn(pattern, value, content, count=1)
-              if count != 1:
-                  raise SystemExit("No se pudo actualizar plugin.yml: " + label)
-          plugin.write_text(content, encoding="utf-8")
+          lines = plugin.read_text(encoding="utf-8").splitlines()
+          values = {
+              "version": version,
+              "api-version": os.environ["API_VERSION"],
+          }
+          for key, value in values.items():
+              matches = [i for i, line in enumerate(lines) if line.startswith(key + ":")]
+              if len(matches) != 1:
+                  raise SystemExit("Se esperaba una sola clave " + key)
+              lines[matches[0]] = key + ": '" + value + "'"
+          plugin.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
           PY
 
       - name: Validar versión y plataforma
