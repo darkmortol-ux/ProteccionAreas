@@ -12,16 +12,34 @@ permissions:
 
 jobs:
   build:
+    name: ${{ matrix.label }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Paper 1.21.x (Java 21)
+            java: '21'
+            java_release: '21'
+            paper_api: '1.21.11-R0.1-SNAPSHOT'
+            api_version: '1.21'
+            artifact_suffix: 'paper-1.21'
+          - label: Paper 26.3+ (Java 25)
+            java: '25'
+            java_release: '25'
+            paper_api: '[26.3.build,)'
+            api_version: '26.3'
+            artifact_suffix: 'paper-26.3'
+
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
 
-      - name: Configurar JDK 21
+      - name: Configurar JDK ${{ matrix.java }}
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: ${{ matrix.java }}
           cache: 'maven'
 
       - name: Calcular versión según número de ejecución
@@ -36,9 +54,12 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Compilando ProteccionesAreas versión $VERSION (ejecución $GITHUB_RUN_NUMBER)"
 
-      - name: Aplicar versión a Maven y plugin.yml
+      - name: Aplicar versión y plataforma a Maven y plugin.yml
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          JAVA_RELEASE: ${{ matrix.java_release }}
+          PAPER_API: ${{ matrix.paper_api }}
+          API_VERSION: ${{ matrix.api_version }}
         run: |
           python3 - <<'PY'
           import os
@@ -48,56 +69,65 @@ jobs:
           version = os.environ["VERSION"]
           pom = Path("pom.xml")
           content = pom.read_text(encoding="utf-8")
-          # El primer elemento <version> del POM es project/version.
-          updated, count = re.subn(r"(<version>)[^<]*(</version>)",
-                                   lambda m: m.group(1) + version + m.group(2),
-                                   content, count=1)
-          if count != 1:
-              raise SystemExit("No se pudo actualizar project/version en pom.xml")
-          pom.write_text(updated, encoding="utf-8")
+          replacements = {
+              r"(<version>)[^<]*(</version>)": version,
+              r"(<maven.compiler.release>)[^<]*(</maven.compiler.release>)": os.environ["JAVA_RELEASE"],
+              r"(<paper.api.version>)[^<]*(</paper.api.version>)": os.environ["PAPER_API"],
+          }
+          for pattern, value in replacements.items():
+              content, count = re.subn(pattern, lambda m: m.group(1) + value + m.group(2),
+                                       content, count=1)
+              if count != 1:
+                  raise SystemExit("No se pudo actualizar el POM: " + pattern)
+          pom.write_text(content, encoding="utf-8")
 
           plugin = Path("src/main/resources/plugin.yml")
           content = plugin.read_text(encoding="utf-8")
-          updated, count = re.subn(r"(?m)^version:.*$",
-                                   "version: '" + version + "'",
-                                   content, count=1)
-          if count != 1:
-              raise SystemExit("No se encontró version en plugin.yml")
-          plugin.write_text(updated, encoding="utf-8")
+          for pattern, value, label in [
+              (r"(?m)^version:.*$", "version: '" + version + "'", "version"),
+              (r"(?m)^api-version:.*$", "api-version: '" + os.environ["API_VERSION"] + "'", "api-version"),
+          ]:
+              content, count = re.subn(pattern, value, content, count=1)
+              if count != 1:
+                  raise SystemExit("No se pudo actualizar plugin.yml: " + label)
+          plugin.write_text(content, encoding="utf-8")
           PY
 
-      - name: Validar versión Maven y plugin.yml
+      - name: Validar versión y plataforma
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          JAVA_RELEASE: ${{ matrix.java_release }}
+          API_VERSION: ${{ matrix.api_version }}
         run: |
           mvn -B -N help:evaluate -Dexpression=project.version -q -DforceStdout > target-version.txt
           ACTUAL="$(tr -d '\r\n' < target-version.txt)"
-          test "$ACTUAL" = "$VERSION" || { echo "Versión Maven inesperada: $ACTUAL (esperada $VERSION)"; exit 1; }
+          test "$ACTUAL" = "$VERSION" || { echo "Versión Maven inesperada: $ACTUAL"; exit 1; }
           grep -Fx "version: '$VERSION'" src/main/resources/plugin.yml
-          echo "Versión validada: $VERSION"
+          grep -Fx "api-version: '$API_VERSION'" src/main/resources/plugin.yml
+          grep -Fx "<maven.compiler.release>$JAVA_RELEASE</maven.compiler.release>" pom.xml
+          echo "Versión $VERSION; API $API_VERSION; bytecode Java $JAVA_RELEASE"
 
-      - name: Compilar con Maven
+      - name: Compilar y ejecutar pruebas Maven
         run: mvn -B clean verify
 
-      - name: Subir el .jar como artefacto
+      - name: Subir JAR específico de plataforma
         uses: actions/upload-artifact@v4
         with:
-          name: ProteccionesAreas-${{ steps.version.outputs.version }}
-          path: |
-            target/ProteccionesAreas-${{ steps.version.outputs.version }}.jar
-            !target/original-*.jar
+          name: ProteccionesAreas-${{ steps.version.outputs.version }}-${{ matrix.artifact_suffix }}
+          path: target/ProteccionesAreas-${{ steps.version.outputs.version }}.jar
           if-no-files-found: error
 
-      - name: Publicar Release versionado
-        if: github.event_name == 'push'
+      - name: Publicar Release versionado (artefacto Paper 1.21)
+        if: github.event_name == 'push' && matrix.artifact_suffix == 'paper-1.21'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
           name: "ProteccionesAreas v${{ steps.version.outputs.version }}"
           body: |
-            Versión generada automáticamente según el número de ejecución de GitHub Actions.
+            Compilaciones por plataforma generadas automáticamente.
             Ejecución: ${{ github.run_number }}
             Commit: ${{ github.sha }}
+            Los artefactos Paper 1.21 y Paper 26.3+ se publican en GitHub Actions.
           files: target/ProteccionesAreas-${{ steps.version.outputs.version }}.jar
           make_latest: true
           prerelease: false
