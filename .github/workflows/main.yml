@@ -70,7 +70,7 @@ jobs:
           pom = Path("pom.xml")
           content = pom.read_text(encoding="utf-8")
           replacements = {
-              r"(<version>)[^<]*(</version>)": version,
+              r"(?s)(<artifactId>ProteccionesAreas</artifactId>\\s*<version>)[^<]*(</version>)": version,
               r"(<maven.compiler.release>)[^<]*(</maven.compiler.release>)": os.environ["JAVA_RELEASE"],
               r"(<paper.api.version>)[^<]*(</paper.api.version>)": os.environ["PAPER_API"],
           }
