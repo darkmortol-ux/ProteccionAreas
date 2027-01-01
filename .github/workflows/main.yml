@@ -99,13 +99,45 @@ jobs:
           JAVA_RELEASE: ${{ matrix.java_release }}
           API_VERSION: ${{ matrix.api_version }}
         run: |
-          mvn -B -N help:evaluate -Dexpression=project.version -q -DforceStdout > target-version.txt
-          ACTUAL="$(tr -d '\r\n' < target-version.txt)"
-          test "$ACTUAL" = "$VERSION" || { echo "Versión Maven inesperada: $ACTUAL"; exit 1; }
-          grep -Fx "version: '$VERSION'" src/main/resources/plugin.yml
-          grep -Fx "api-version: '$API_VERSION'" src/main/resources/plugin.yml
-          grep -Fx "<maven.compiler.release>$JAVA_RELEASE</maven.compiler.release>" pom.xml
-          echo "Versión $VERSION; API $API_VERSION; bytecode Java $JAVA_RELEASE"
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          root = ET.parse("pom.xml").getroot()
+          def value(path):
+              node = root.find(path, ns)
+              if node is None or node.text is None:
+                  raise SystemExit("Falta propiedad Maven: " + path)
+              return node.text.strip()
+
+          expected = {
+              "version": os.environ["VERSION"],
+              "release": os.environ["JAVA_RELEASE"],
+              "paper_api": os.environ.get("PAPER_API", ""),
+          }
+          actual = {
+              "version": value("m:version"),
+              "release": value("m:properties/m:maven.compiler.release"),
+          }
+          if actual["version"] != expected["version"]:
+              raise SystemExit("Versión Maven incorrecta: " + actual["version"])
+          if actual["release"] != expected["release"]:
+              raise SystemExit("Release Java incorrecto: " + actual["release"])
+
+          lines = Path("src/main/resources/plugin.yml").read_text(encoding="utf-8").splitlines()
+          config = {}
+          for line in lines:
+              if ":" in line and not line.lstrip().startswith("#"):
+                  key, val = line.split(":", 1)
+                  config[key.strip()] = val.strip().strip("'\\\"")
+          if config.get("version") != expected["version"]:
+              raise SystemExit("Versión plugin.yml incorrecta")
+          if config.get("api-version") != os.environ["API_VERSION"]:
+              raise SystemExit("api-version incorrecta")
+          print("Validación correcta:", actual, config.get("api-version"))
+          PY
 
       - name: Compilar y ejecutar pruebas Maven
         run: mvn -B clean verify
