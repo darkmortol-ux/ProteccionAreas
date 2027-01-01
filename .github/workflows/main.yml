@@ -90,7 +90,7 @@ jobs:
               if len(matches) != 1:
                   raise SystemExit("Se esperaba una sola clave " + key)
               lines[matches[0]] = key + ": '" + value + "'"
-          plugin.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+          plugin.write_text("\n".join(lines) + "\n", encoding="utf-8")
           PY
 
       - name: Validar versión y plataforma
