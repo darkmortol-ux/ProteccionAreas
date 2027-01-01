@@ -40,7 +40,6 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: ${{ matrix.java }}
-          cache: 'maven'
 
       - name: Calcular versión según número de ejecución
         id: version
