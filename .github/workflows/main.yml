@@ -12,17 +12,34 @@ permissions:
 
 jobs:
   build:
+    name: ${{ matrix.label }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Paper 1.21.x (Java 21)
+            java: '21'
+            java_release: '21'
+            paper_api: '1.21.11-R0.1-SNAPSHOT'
+            api_version: '1.21'
+            artifact_suffix: 'paper-1.21'
+          - label: Paper 26.3+ (Java 25)
+            java: '25'
+            java_release: '25'
+            paper_api: '[26.3.build,)'
+            api_version: '26.3'
+            artifact_suffix: 'paper-26.3'
+
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
 
-      - name: Configurar JDK 21
+      - name: Configurar JDK ${{ matrix.java }}
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
-          cache: 'maven'
+          java-version: ${{ matrix.java }}
 
       - name: Calcular versión según número de ejecución
         id: version
@@ -36,68 +53,114 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Compilando ProteccionesAreas versión $VERSION (ejecución $GITHUB_RUN_NUMBER)"
 
-      - name: Aplicar versión a Maven y plugin.yml
+      - name: Aplicar versión y plataforma a Maven y plugin.yml
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          JAVA_RELEASE: ${{ matrix.java_release }}
+          PAPER_API: ${{ matrix.paper_api }}
+          API_VERSION: ${{ matrix.api_version }}
         run: |
           python3 - <<'PY'
           import os
-          import re
+          import xml.etree.ElementTree as ET
           from pathlib import Path
 
           version = os.environ["VERSION"]
           pom = Path("pom.xml")
-          content = pom.read_text(encoding="utf-8")
-          # El primer elemento <version> del POM es project/version.
-          updated, count = re.subn(r"(<version>)[^<]*(</version>)",
-                                   lambda m: m.group(1) + version + m.group(2),
-                                   content, count=1)
-          if count != 1:
-              raise SystemExit("No se pudo actualizar project/version en pom.xml")
-          pom.write_text(updated, encoding="utf-8")
+          tree = ET.parse(pom)
+          root = tree.getroot()
+          ET.register_namespace("", "http://maven.apache.org/POM/4.0.0")
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          project_version = root.find("m:version", ns)
+          properties = root.find("m:properties", ns)
+          if project_version is None or properties is None:
+              raise SystemExit("No se encontraron version o properties en pom.xml")
+          project_version.text = version
+          properties.find("m:maven.compiler.release", ns).text = os.environ["JAVA_RELEASE"]
+          properties.find("m:paper.api.version", ns).text = os.environ["PAPER_API"]
+          tree.write(pom, encoding="UTF-8", xml_declaration=True)
 
           plugin = Path("src/main/resources/plugin.yml")
-          content = plugin.read_text(encoding="utf-8")
-          updated, count = re.subn(r"(?m)^version:.*$",
-                                   "version: '" + version + "'",
-                                   content, count=1)
-          if count != 1:
-              raise SystemExit("No se encontró version en plugin.yml")
-          plugin.write_text(updated, encoding="utf-8")
+          lines = plugin.read_text(encoding="utf-8").splitlines()
+          values = {
+              "version": version,
+              "api-version": os.environ["API_VERSION"],
+          }
+          for key, value in values.items():
+              matches = [i for i, line in enumerate(lines) if line.startswith(key + ":")]
+              if len(matches) != 1:
+                  raise SystemExit("Se esperaba una sola clave " + key)
+              lines[matches[0]] = key + ": '" + value + "'"
+          plugin.write_text("\n".join(lines) + "\n", encoding="utf-8")
           PY
 
-      - name: Validar versión Maven y plugin.yml
+      - name: Validar versión y plataforma
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          JAVA_RELEASE: ${{ matrix.java_release }}
+          API_VERSION: ${{ matrix.api_version }}
         run: |
-          mvn -B -N help:evaluate -Dexpression=project.version -q -DforceStdout > target-version.txt
-          ACTUAL="$(tr -d '\r\n' < target-version.txt)"
-          test "$ACTUAL" = "$VERSION" || { echo "Versión Maven inesperada: $ACTUAL (esperada $VERSION)"; exit 1; }
-          grep -Fx "version: '$VERSION'" src/main/resources/plugin.yml
-          echo "Versión validada: $VERSION"
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
 
-      - name: Compilar con Maven
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          root = ET.parse("pom.xml").getroot()
+          def value(path):
+              node = root.find(path, ns)
+              if node is None or node.text is None:
+                  raise SystemExit("Falta propiedad Maven: " + path)
+              return node.text.strip()
+
+          expected = {
+              "version": os.environ["VERSION"],
+              "release": os.environ["JAVA_RELEASE"],
+              "paper_api": os.environ.get("PAPER_API", ""),
+          }
+          actual = {
+              "version": value("m:version"),
+              "release": value("m:properties/m:maven.compiler.release"),
+          }
+          if actual["version"] != expected["version"]:
+              raise SystemExit("Versión Maven incorrecta: " + actual["version"])
+          if actual["release"] != expected["release"]:
+              raise SystemExit("Release Java incorrecto: " + actual["release"])
+
+          lines = Path("src/main/resources/plugin.yml").read_text(encoding="utf-8").splitlines()
+          config = {}
+          for line in lines:
+              if ":" in line and not line.lstrip().startswith("#"):
+                  key, val = line.split(":", 1)
+                  config[key.strip()] = val.strip().strip("'\\\"")
+          if config.get("version") != expected["version"]:
+              raise SystemExit("Versión plugin.yml incorrecta")
+          if config.get("api-version") != os.environ["API_VERSION"]:
+              raise SystemExit("api-version incorrecta")
+          print("Validación correcta:", actual, config.get("api-version"))
+          PY
+
+      - name: Compilar y ejecutar pruebas Maven
         run: mvn -B clean verify
 
-      - name: Subir el .jar como artefacto
+      - name: Subir JAR específico de plataforma
         uses: actions/upload-artifact@v4
         with:
-          name: ProteccionesAreas-${{ steps.version.outputs.version }}
-          path: |
-            target/ProteccionesAreas-${{ steps.version.outputs.version }}.jar
-            !target/original-*.jar
+          name: ProteccionesAreas-${{ steps.version.outputs.version }}-${{ matrix.artifact_suffix }}
+          path: target/ProteccionesAreas-${{ steps.version.outputs.version }}.jar
           if-no-files-found: error
 
-      - name: Publicar Release versionado
-        if: github.event_name == 'push'
+      - name: Publicar Release versionado (artefacto Paper 1.21)
+        if: github.event_name == 'push' && matrix.artifact_suffix == 'paper-1.21'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
           name: "ProteccionesAreas v${{ steps.version.outputs.version }}"
           body: |
-            Versión generada automáticamente según el número de ejecución de GitHub Actions.
+            Compilaciones por plataforma generadas automáticamente.
             Ejecución: ${{ github.run_number }}
             Commit: ${{ github.sha }}
+            Los artefactos Paper 1.21 y Paper 26.3+ se publican en GitHub Actions.
           files: target/ProteccionesAreas-${{ steps.version.outputs.version }}.jar
           make_latest: true
           prerelease: false

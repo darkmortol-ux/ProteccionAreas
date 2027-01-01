@@ -10,8 +10,8 @@
     <packaging>jar</packaging>
 
     <properties>
-        <maven.compiler.source>21</maven.compiler.source>
-        <maven.compiler.target>21</maven.compiler.target>
+        <maven.compiler.release>21</maven.compiler.release>
+        <paper.api.version>1.21.11-R0.1-SNAPSHOT</paper.api.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
@@ -40,7 +40,7 @@
         <dependency>
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
-            <version>1.21.11-R0.1-SNAPSHOT</version>
+            <version>${paper.api.version}</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -55,10 +55,7 @@
                 </exclusion>
             </exclusions>
         </dependency>
-        <!-- Solo para leer permisos de regiones de WorldGuard si está instalado.
-             scope=provided: no se empaqueta en nuestro jar, se usa la copia que ya
-             trae el servidor. Si tu servidor usa una versión distinta de WorldGuard,
-             puedes ajustar el número de versión aquí (la API 7.0.x es estable entre versiones). -->
+        <!-- API opcional: se usa la instalación del servidor y no se empaqueta en el JAR. -->
         <dependency>
             <groupId>com.sk89q.worldguard</groupId>
             <artifactId>worldguard-bukkit</artifactId>
